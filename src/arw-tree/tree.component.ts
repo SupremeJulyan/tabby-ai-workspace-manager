@@ -505,7 +505,8 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         const labels:Record<string,string>={
             remote_upload:t('上传文件'), remote_download:t('下载文件'),
             remote_git_pull:t('通过本地 Git 拉取'), remote_git_push:t('通过本地 Git 推送'),
-            remote_list:t('列出目录'), remote_read:t('读取文件'), remote_read_many:t('批量读取文件'),
+            current_remote_file:t('获取当前远程文件'), remote_list:t('列出目录'), remote_list_many:t('批量列出目录'),
+            remote_read:t('读取文件'), remote_read_many:t('批量读取文件'),
             remote_search:t('搜索文件内容或名称'), remote_output:t('读取命令输出'),
             remote_write:t('写入文件'), remote_edit:t('编辑文件'), remote_create:t('创建文件或目录'),
             remote_delete:t('删除文件或目录'), remote_chmod:t('修改文件权限'), remote_move:t('移动文件或目录'),

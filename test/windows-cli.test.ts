@@ -64,7 +64,14 @@ test('Windows command shim runs through cmd.exe with spaced Unicode paths and li
     assert.deepEqual(JSON.parse(result.stdout.trim()),['two words','a&b'])
 })
 
-test('PowerShell resolves arw to its native shim and preserves arguments, stdin and exit status',{skip:process.platform!=='win32'},async context=>{
+for (const shell of ['pwsh.exe','powershell.exe']) test(`${shell} resolves arw to its native shim and preserves arguments, stdin and exit status`,{skip:process.platform!=='win32'},async context=>{
+    const shellArgs=['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned']
+    try { await promisify(execFile)(shell,[...shellArgs,'-Command','exit 0'],{timeout:10000}) }
+    catch(error) {
+        if ((error as NodeJS.ErrnoException).code!=='ENOENT'||process.env.CI==='true') throw error
+        context.skip(`${shell} is not installed`)
+        return
+    }
     const home=await mkdtemp(join(tmpdir(),'arw ps 用户 '));context.after(()=>rm(home,{recursive:true,force:true}))
     const source=join(home,'source.cjs')
     await writeFile(source,`let input='';process.stdin.setEncoding('utf8');
@@ -77,9 +84,7 @@ process.stdin.on('end',()=>{console.log(JSON.stringify({args:process.argv.slice(
     const env={...process.env,PATH:directory+';'+process.env.PATH,
         ARW_TEST_ARGV:JSON.stringify(args),ARW_TEST_INPUT:'中文 😀'}
     const script="$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $argvValues = ConvertFrom-Json -InputObject $env:ARW_TEST_ARGV; $env:ARW_TEST_INPUT | arw @argvValues '--' '-needle' 'end\\'; exit $LASTEXITCODE"
-    for(const shell of ['pwsh.exe','powershell.exe']){
         const encoded=Buffer.from(script,'utf16le').toString('base64')
-        const shellArgs=['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned']
         await assert.rejects(promisify(execFile)(shell,[...shellArgs,'-EncodedCommand',encoded],{env,encoding:'utf8'}),
             (error:{code?:number;stdout?:string;stderr?:string})=>{
                 assert.equal(error.code,7,`${shell}: ${error.stderr}`)
@@ -93,7 +98,6 @@ process.stdin.on('end',()=>{console.log(JSON.stringify({args:process.argv.slice(
         helpRun.child.stdin?.end()
         const help=await helpRun
         assert.match(help.stdout,/^Usage: arw read/,shell)
-    }
 })
 
 test('Windows CI exercises the real user PATH registry adapter without expanding stored variables',{skip:process.platform!=='win32'||process.env.CI!=='true'},async()=>{

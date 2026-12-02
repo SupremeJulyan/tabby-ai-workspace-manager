@@ -24,8 +24,8 @@
 
 安装后可使用 `arw` 命令。Windows 使用 WSL AI 终端时，Windows Node.js 需在 PATH 中可用。
 
-PowerShell 使用安装包中的 `arw.ps1` 保留 JSON 参数的引号，例如 `arw list --input '{"path":"."}'`。如果 PowerShell 执行策略禁止脚本，可以改用 CMD 中的 `arw.cmd`，或直接用 Node.js 运行安装目录中的 `dist/arw.cjs`。
-如果位置参数以连字符开头，在 PowerShell 中将分隔符写为 `'--'`，例如 `arw search '--' '-needle'`。
+PowerShell 使用安装包中的 `arw.ps1` 保留 JSON 参数的引号，例如 `arw list --json '[{"path":"."}]'`。如果 PowerShell 执行策略禁止脚本，可以改用 CMD 中的 `arw.cmd`，或直接用 Node.js 运行安装目录中的 `dist/arw.cjs`。
+如果位置参数以连字符开头，在 PowerShell 中将分隔符写为 `'--'`，例如 `arw write file.txt '--' '-text'`。
 
 ## 快速开始
 
@@ -91,15 +91,13 @@ PowerShell 使用安装包中的 `arw.ps1` 保留 JSON 参数的引号，例如 
 arw workspaces
 arw list src
 arw read README.md --head 40
-arw search TODO src
+arw find-text TODO src
 arw exec "git status --short"
-arw upload ./local-file path
-arw download -r folder ./local-folder
-arw git-pull
-arw git-push subproject
+arw upload ./local-file remote-directory
+arw download remote-file ./local-directory
 ```
 
-常用参数使用位置参数和选项；`edit`、`batch` 等复杂参数可使用 `--input JSON`。长文件内容使用 `--file FILE` 或 `--file -` 从 stdin 读取。`exec` 默认返回 JSON，`--raw` 输出原始流；跨平台多行命令建议用 UTF-8 脚本文件 `arw exec --file SCRIPT`（脚本建议使用 LF 换行），避免本地 shell 的引号和转义差异。普通终端可用 `--id ID` 指定目标。运行 `arw COMMAND --help` 查看用法。
+批量 `list`、`read`、`find-text` 的过滤条件和 `edit` 的替换项可使用 `--json JSON` 或 `--json-file FILE`。`write PATH TEXT` 默认覆盖；用 `--append` 追加。`exec` 默认返回 JSON，`--raw` 输出原始流；跨平台多行命令建议用 UTF-8 脚本文件 `arw exec --file SCRIPT`（脚本建议使用 LF 换行），避免本地 shell 的引号和转义差异。普通终端可用 `--id ID` 指定目标。运行 `arw COMMAND --help` 查看用法。
 
 ## License
 

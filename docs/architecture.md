@@ -61,6 +61,17 @@ Unix Socket 位于随机创建的私有临时目录中，目录权限 0700、Soc
 
 目录开关生成权限为 0600 的临时连接文件，按钮复制 Node CLI 命令。关闭、切换、断开时删除文件并撤销端点。
 本地转发采用 `{name, arguments}` 请求和 `{result}` 响应格式；请求必须包含当前 workspaceId。
+
+### CLI 工作区 ID 隔离与恢复规则
+
+SAFS 与 ARW 是独立 CLI/转发域。SAFS IPC 配置（version 2，socketPath、token、可选 timeoutMs）连接 SAFS router；ARW 使用自己的 HTTP-over-OS-IPC 连接文件及工作区目录册。两者的 workspaceId 即使字段同名也不保证同值，禁止交叉查找、替换或回退。命令由用户调用的 CLI 决定模式；只有该模式自己的配置、目录册和 ID 有效。
+
+**SAFS 模式：**显式 `--id` 优先，只使用该 SAFS ID，不读取或更新 `.awm/workspace.json`，不尝试其他 ID。未指定 ID 时只读取当前目录的 `.awm/workspace.json`，不搜索父目录；标记 ID 仍在 SAFS 活动列表中则直接采用。若 ID 已失效，将当前目录及 SAFS 列表中每个 `localRoot` 解析为真实路径，以当前目录等于 `localRoot` 或位于其子树内作为匹配。恰好一个候选时，才原子更新当前目录标记的 workspaceId；零个或多个候选均报错，要求查看 `safs workspaces` 并显式选择。标记缺失、列表不可得或 IPC/认证/配置失败时停止，不改标记、不查询 ARW 目录册。
+
+**ARW 模式：**只读取 ARW 当前目录绑定，并只查询 ARW 活动/保存目录册；不读取 SAFS 配置或列表。普通 AI 占位路径由远程身份、remoteRoot 和存储根计算；绑定含 host、port、user、remoteRoot、terminalOnly、targetOnly。显式 `--id` 始终直接选择该 ARW ID，不自动换 ID、不改标记。无显式 ID 且绑定 ID 失效时，仅 `targetOnly: true` 的绑定可按 host/port/user/remoteRoot 精确筛选活动转发项；唯一候选才可使用，并更新当前目录绑定中的 workspaceId。零候选报不可用，多候选要求显式 `--id`。terminalOnly 绑定及与会话 ID 绑定的隔离占位路径不自动恢复。ARW 恢复不使用 SAFS 的 localRoot，也不修改其他目录的标记。
+
+**共同失败规则：**只有对应模式成功取得候选且匹配唯一时才更新标记；缺少标记、配置错误、服务不可用、零匹配或歧义均停止，不沿用失效 ID，不跨模式回退。更新须保留该模式标记的其他字段并采用安全原子写入。测试分别验证两种模式的显式 ID、唯一匹配、零/多匹配和服务不可用；SAFS 还验证路径子树规则，ARW 还验证非 targetOnly/terminalOnly 不自动切换。
+
 SDK 与 Zod 依赖已移除，插件不提供 MCP 接口。CLI 可执行文件随包发布；不覆盖现有全局 arw 命令或 VS Code 的连接记录。
 
 每个仓库还提供提交记录和本地分支两个只读信息页。提交记录读取最近 50 条提交，点击后以只读差异标签显示提交说明、作者、时间及补丁；合并提交按首父提交显示，不执行外部 diff/textconv。分支页显示当前符号引用或游离 HEAD，只能切换已有本地分支，不自动创建、删除、拉取或推送。存在已跟踪改动时切换前要求确认，Git 拒绝覆盖时提示先提交或还原，不自动 stash；未跟踪文件保留。信息读取与状态刷新并发进行，失败不会隐藏已有的变更状态。
@@ -209,4 +220,4 @@ AI 默认使用当前目录 `.awm/workspace.json` 的绑定，侧栏切换不会
 若写入已经开始但确认丢失，连接仍可用且请求未取消时，CLI 尝试有时限地重新读取文件；内容一致即确认成功，不重复写入。否则返回 `CLI_WRITE_UNCONFIRMED`。Agent 应先读取远端当前内容并判断上次操作是否生效，再决定是否重试。该状态不留下持久阻塞标记。
 
 
-`arw write` 为全文替换，不提供追加或局部修改语义；局部修改使用 `arw edit`。`--content` 是完整字面文本，`--file` 是本地完整 UTF-8 文件，`--file -` 读取标准输入。空或纯空白写入默认拒绝，只有显式 `--allow-empty`（JSON 的 `allowEmpty: true`）才允许；重复内容来源参数在发出请求前拒绝。CLI 写入前保存独立快照，成功结果包含 `snapshotId`。启动指引禁止在项目文件上用空白、测试字符或示例占位内容试探写入，并建议读回核对。
+`arw write PATH TEXT` 默认全文替换，`--overwrite` 显式选择替换，`--append` 追加字面文本且不插入换行。空或纯空白替换需要 `--allow-empty`。局部修改使用 `arw edit PATH --json JSON` 或 `--json-file FILE`。对现有文件写入前保存快照；追加时校验原始文件版本和 UTF-8 字节，防止覆盖并发修改或损坏原内容。

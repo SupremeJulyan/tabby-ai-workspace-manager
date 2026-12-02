@@ -28,6 +28,7 @@ export async function transfer(direction:'upload'|'download',args: Record<string
   const child = (entry: Endpoint, name: string): Endpoint => ({remote: entry.remote, path: entry.remote ? posix.join(entry.path, name) : join(entry.path, name)});
   const name = source.remote ? posix.basename(source.path) : basename(source.path);
   const destinationInfo = await stat(target);
+  if (args.directoryDestination && !destinationInfo.directory) throw new Error('Transfer destination must be an existing directory');
   const destination = destinationInfo.directory ? child(target, name) : target;
   let files = 0, bytes = 0;
   const visit = async (from: Endpoint, to: Endpoint): Promise<void> => {

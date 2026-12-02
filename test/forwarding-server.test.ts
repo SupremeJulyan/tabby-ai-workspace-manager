@@ -2,6 +2,7 @@ import { ipcFetch, parseIpcConnection, NAMED_PIPE_PREFIX, isArwNamedPipe, type I
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { mkdtemp, writeFile, rm, stat, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,16 +14,24 @@ const execute = promisify(execFile);
 test('CLI endpoint authenticates, enforces workspace identity and handles CLI read/write/exec', async t => {
   const files = new Map([['file', 'before']]);
   let commandSignal: AbortSignal | undefined;
+  const hash = (content: string) => `sftp-sha256:${createHash('sha256').update(content).digest('hex')}`;
   const server = new ForwardingServer({
     workspace: { id: 'one', root: '/project', host: 'fixture' },
     async list() { return { entries: [...files.keys()] }; },
-    async read(path) { return { content: files.get(path) }; },
-    async write(path, content) { files.set(path, content); return { written: true }; },
+    async read(path) {
+      const content = files.get(path);
+      return { content, hash: content === undefined ? undefined : hash(content) };
+    },
+    async write(path, content, _signal, expectedHash) {
+      if (expectedHash !== undefined) assert.equal(expectedHash, hash(files.get(path)!));
+      files.set(path, content);
+      return { written: true };
+    },
     async run(command, signal) {
       commandSignal = signal;
       const stdout = command.startsWith('test ! -L') || command.startsWith('realpath')
         ? `/project\n/project${command.includes('/file')?'/file':''}\n`
-        : command.startsWith('if test -f') ? '6' : command;
+        : command.startsWith('if test -f') ? String(Buffer.byteLength(files.get('file') ?? '')) : command;
       return { stdout, stderr: '', exitCode: command === 'fail' ? 7 : 0 };
     }
   });
@@ -55,9 +64,25 @@ test('CLI endpoint authenticates, enforces workspace identity and handles CLI re
   assert.equal((await ipcFetch(connection,{body:'invalid json'})).status,400);
   const workspaces = JSON.parse((await cli('workspaces')).stdout);
   assert.equal(workspaces.workspaces[0].workspaceId, 'one');
-  await cli('write', 'file', '--id', 'one', '--content', 'after');
+  await cli('write', 'file', 'after', '--id', 'one');
   assert.equal(files.get('file'), 'after');
+  await cli('write','file',' + append','--append','--id','one');
+  assert.equal(files.get('file'),'after + append');
+  await cli('write','file','after','--overwrite','--id','one');
   assert.equal(JSON.parse((await cli('read', 'file', '--id', 'one')).stdout).content, 'after');
+  const listed = JSON.parse((await cli('list','--id','one','--json','[{"path":".","limit":1},{"path":"src"}]')).stdout);
+  assert.deepEqual(listed.results.map(({path,status}: any) => [path,status]),[['.','ok'],['src','ok']]);
+  assert.equal(listed.returnedEntries,2);
+  const readRequests = join(directory,'reads.json');
+  await writeFile(readRequests,JSON.stringify([{path:'file',head:1},{path:'missing'}]));
+  await assert.rejects(cli('read','--id','one','--json-file',readRequests),(error: any) => {
+    assert.equal(error.code,1);
+    const response = JSON.parse(error.stdout);
+    assert.deepEqual(response.results.map(({path,status}: any) => [path,status]),[['file','ok'],['missing','error']]);
+    assert.equal(response.contentBytes,5);
+    return true;
+  });
+  await assert.rejects(cli('read','--id','one','--json','[{"path":"file","length":3}]'), /integer/);
   await assert.rejects(cli('read', 'file', '--id', 'other'), /Workspace is unavailable/);
   assert.equal((await cli('exec', '--id', 'one', '--raw', '--', 'pwd')).stdout, 'pwd');
   await assert.rejects(cli('exec', '--id', 'one', '--', 'fail'), (error: any) => error.code === 7);

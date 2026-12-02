@@ -428,6 +428,8 @@ export const englishMessages: Record<string,string> = {
     "执行命令": "Run command",
     "查询工作区": "List workspaces",
     "批量读取文件": "Read multiple files",
+    "获取当前远程文件": "Get current remote file",
+    "批量列出目录": "List multiple directories",
     "搜索文件内容或名称": "Search file contents or names",
     "读取命令输出": "Read command output",
     "编辑文件": "Edit file",

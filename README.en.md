@@ -24,8 +24,8 @@ Verified with Tabby 1.0.238, Node.js 22+, npm, and Git. Install and sign in to y
 
 The `arw` command is available after installation. WSL AI terminals on Windows require Windows Node.js on PATH.
 
-PowerShell uses the installed `arw.ps1` shim to preserve quotes in JSON arguments, for example `arw list --input '{"path":"."}'`. If your PowerShell execution policy blocks scripts, use `arw.cmd` in CMD or run the installed `dist/arw.cjs` with Node.js.
-For a positional argument starting with a hyphen, quote the separator in PowerShell, for example `arw search '--' '-needle'`.
+PowerShell uses the installed `arw.ps1` shim to preserve quotes in JSON arguments, for example `arw list --json '[{"path":"."}]'`. If your PowerShell execution policy blocks scripts, use `arw.cmd` in CMD or run the installed `dist/arw.cjs` with Node.js.
+For a positional argument starting with a hyphen, quote the separator in PowerShell, for example `arw write file.txt '--' '-text'`.
 
 ## Quick start
 
@@ -91,15 +91,13 @@ Use `arw` directly in a workspace's AI terminal to work with its project:
 arw workspaces
 arw list src
 arw read README.md --head 40
-arw search TODO src
+arw find-text TODO src
 arw exec "git status --short"
-arw upload ./local-file path
-arw download -r folder ./local-folder
-arw git-pull
-arw git-push subproject
+arw upload ./local-file remote-directory
+arw download remote-file ./local-directory
 ```
 
-Use positional arguments and options for common values. For complex inputs such as edits and batches, pass JSON with `--input JSON`. Provide long file content with `--file FILE` or `--file -` to read stdin. `exec` returns JSON by default and `--raw` prints streams. For portable multiline commands, use a UTF-8 script file with `arw exec --file SCRIPT` (LF line endings are recommended) to avoid local shell quoting differences. In other terminals, select a target with `--id ID`. Run `arw COMMAND --help` for usage.
+Use `--json JSON` or `--json-file FILE` for batch `list` and `read`, `find-text` filters, and `edit` replacements. `write PATH TEXT` replaces the file by default; use `--append` to append. `exec` returns JSON by default and `--raw` prints streams. For portable multiline commands, use a UTF-8 script file with `arw exec --file SCRIPT` (LF line endings are recommended) to avoid local shell quoting differences. In other terminals, select a target with `--id ID`. Run `arw COMMAND --help` for usage.
 
 ## License
 

@@ -242,6 +242,8 @@ export class ForwardingServer {
     if (Object.keys(values).some(key => key !== 'workspaceId' && !fields.includes(key))) throw new Error('Unsupported argument for this CLI operation');
     const signal = this.controller.signal;
     switch (input.name) {
+      case 'current_remote_file':
+        return {status:'error',code:'UNAVAILABLE',message:'ARW has no active editor-file context for CLI requests'};
       case 'remote_upload':
       case 'remote_download': {
         if (!this.backend.copy) throw new Error('SFTP copy is unavailable for this workspace');
@@ -356,6 +358,44 @@ export class ForwardingServer {
         const last = results.at(-1) as {index:number;ok:boolean}|undefined;
         return { results, completed: results.length, total: operations.length,
           failedIndex: last?.ok === false ? last.index : null, notRun: operations.length - results.length };
+      }
+      case 'remote_read':
+      case 'remote_list':
+      case 'remote_list_many': {
+        const reading = input.name === 'remote_read';
+        const tool = reading ? 'remote_read' : 'remote_list';
+        if (values.requests === undefined && input.name !== 'remote_list_many') return fileOperation(this.backend, tool, values, signal);
+        if (Object.keys(values).some(key => !['workspaceId','requests'].includes(key))) throw new Error('Pass batch arguments inside requests');
+        if (!Array.isArray(values.requests) || values.requests.length < 1 || values.requests.length > 16) throw new Error('requests must contain 1 to 16 items');
+        const allowed = (reading ? commands.read : commands.list).fields.filter(key => key !== 'requests');
+        const requests = values.requests.map(request => {
+          const item = object(request);
+          if (Object.keys(item).some(key => !allowed.includes(key))) throw new Error('Unsupported request field');
+          const path = text(item.path,'path');
+          if (!path) throw new Error('Request path must not be empty');
+          if (reading) {
+            if ([item.head !== undefined,item.tail !== undefined,item.startLine !== undefined || item.lineCount !== undefined,item.offset !== undefined || item.length !== undefined].filter(Boolean).length > 1) throw new Error('Choose one read selection');
+            for (const key of ['head','tail','lineCount','offset']) integer(item[key],0);
+            integer(item.startLine,1,1);
+            const length = integer(item.length,8192,4,65536);
+            return {args:{...item,path},path,budget:length};
+          }
+          const limit = integer(item.limit,100,1,10000);
+          const cursor = item.cursor == null ? undefined : text(item.cursor,'cursor');
+          if (cursor && cursor.length > 2048) throw new Error('Invalid cursor');
+          return {args:{path,limit,cursor:cursor || undefined},path,budget:limit};
+        });
+        const completed = await Promise.all(requests.map(async item => {
+          try {
+            const value = object(await fileOperation(this.backend,tool,item.args,signal));
+            const count = reading ? Buffer.byteLength(text(value.content,'content')) : (value.entries as unknown[]).length;
+            if (count > item.budget) throw new Error(reading ? 'Read exceeded the requested byte budget' : 'Directory exceeded its entry limit');
+            return {count,result:{...value,path:item.path,status:'ok'}};
+          } catch (error) {
+            return {count:0,result:{path:item.path,status:'error',message:policyErrorMessage(error)}};
+          }
+        }));
+        return {results:completed.map(item => item.result),[reading ? 'contentBytes' : 'returnedEntries']:completed.reduce((sum,item) => sum+item.count,0)};
       }
       case 'remote_read_many': {
         if (!Array.isArray(values.requests) || !values.requests.length || values.requests.length > 50) throw new Error('requests must contain 1 to 50 reads');

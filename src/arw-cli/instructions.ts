@@ -47,11 +47,11 @@ Use the arw-cli skill for remote operations. This local directory is a placehold
 
 This AI terminal is already bound: run arw without --id. Sidebar switches do not change the target. If unavailable, reconnect or reopen it; never choose another workspace automatically. Use arw workspaces and --id ID only for intentional cross-workspace operations or older unbound terminals.
 
-Use positional arguments and options for common values (for example, arw read README.md --head 40). Pass JSON with --input for complex values. Use --file FILE or --file - for long content.
+Use positional arguments and options for common values (for example, arw read README.md --head 40). Use --json or --json-file for batch list/read, find-text filters, or edit replacements.
 
 Read applicable remote project instructions, including AGENTS.md, before changes. Use known commands directly; consult arw COMMAND --help only for unfamiliar syntax or usage errors. Do not bypass POLICY_DENIED.
 
-Use dedicated arw file commands for project contents: list/read/search/find to inspect files, and write/edit/create/delete/move/chmod to change them. Reserve arw exec for shell tasks such as builds, tests, Git and process diagnostics. Never use exec for project file operations such as cat, grep, sed, tee, cp, mv, rm, touch, redirection, heredocs or scripts.
+Use dedicated arw file commands for project contents: list/read/find-text/find-name to inspect files, and write/edit/create/delete/move/chmod to change them. Reserve arw exec for shell tasks such as builds, tests, Git and process diagnostics. Never use exec for project file operations such as cat, grep, sed, tee, cp, mv, rm, touch, redirection, heredocs or scripts.
 
 `;
 

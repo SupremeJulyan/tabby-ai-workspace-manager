@@ -785,7 +785,7 @@ test('saved workspace forwarding routes CLI by ID, survives other entries, and c
         const pinned=async(...args)=>execute(process.execPath,[cliEntry,...args],{env:{...env,ARW_CONFIG:firstConfig}})
         assert.equal(JSON.parse((await pinned('read','file','--id',first.id)).stdout).content,'first')
         assert.equal(JSON.parse((await pinned('read','file','--id',second.id)).stdout).content,'second')
-        await cli('write','file','--id',second.id,'--content','updated')
+        await cli('write','file','updated','--id',second.id)
         assert.equal(await readFile(join(second.root,'file'),'utf8'),'updated')
         await store.remove(base,first)
         await assert.rejects(access(firstConfig));await assert.rejects(ipcFetch(firstConnection))
@@ -1948,6 +1948,8 @@ test('AI activity is a sibling tab with stable expandable entries and category/s
             assert.notEqual(label,'无效请求',tool)
             assert.notEqual(label,tool,`missing label: ${tool}`)
         }
+        assert.equal(tree.activityLabel({operation:'current_remote_file'}),'获取当前远程文件')
+        assert.equal(tree.activityLabel({operation:'remote_list_many'}),'批量列出目录')
         assert.equal(tree.activityLabel({operation:'remote_read_many'}),'批量读取文件')
         assert.equal(tree.activityLabel({operation:'remote_edit'}),'编辑文件')
         assert.equal(tree.activityLabel({operation:'invalid'}),'无效请求')
@@ -2769,6 +2771,26 @@ test('plugin follows the resolved Tabby locale and unsubscribes on destroy',()=>
     assert.equal(installed,1)
     assert.equal(pipe.transform('当前目录'),'Current directory')
     assert.equal(plugin.TreeComponent.prototype.activityState({status:'success'}),'Success')
+    const {commands}=require('../.build/arw-cli/commands.js')
+    const operations=new Set([...Object.values(commands).map(({tool})=>tool),'invalid'])
+    const label=operation=>plugin.TreeComponent.prototype.activityLabel({operation})
+    for(const [language,expectedScript,unexpectedScript] of [
+        ['en-US',/[A-Za-z]/,/\p{Script=Han}/u],
+        ['zh-CN',/\p{Script=Han}/u,null],
+    ]){
+        changed(language)
+        for(const operation of operations){
+            const text=label(operation),context=`${language}: ${operation}`
+            assert.notEqual(text,operation,context)
+            assert.match(text,expectedScript,context)
+            if(unexpectedScript)assert.doesNotMatch(text,unexpectedScript,context)
+            if(operation!=='invalid')assert.notEqual(text,label('invalid'),context)
+        }
+        assert.equal(label('future_tool'),'future_tool',language)
+    }
+    changed('en-US')
+    assert.equal(label('current_remote_file'),'Get current remote file')
+    assert.equal(label('remote_list_many'),'List multiple directories')
     changed('zh-CN');assert.equal(pipe.transform('当前目录'),'当前目录')
     changed('zh-TW');assert.equal(pipe.transform('保存'),'保存')
     changed('de-DE');assert.equal(pipe.transform('保存'),'Save')

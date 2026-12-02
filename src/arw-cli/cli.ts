@@ -1,22 +1,24 @@
 #!/usr/bin/env node
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { assertArwTextSize } from './text-limit';
 import { parseArgs } from 'node:util';
 import { readWorkspaceCatalog } from './workspace-catalog';
 import { describeNetworkError } from './network-error';
 import { ipcFetch, parseIpcConnection } from './ipc-client';
 import { transfer } from './transfers';
-import { commands, help, helpForCommand } from './commands';
+import { framedList } from './framed-list';
+import { commands } from './commands';
+import { cliOptions, isCliVerb, publicHelp, publicCommandHelp } from './cli-interface';
 import { readWorkspaceBinding } from './workspace-binding';
 
 declare const ARW_CLI_VERSION: string;
 
 async function main(): Promise<void> {
-  const stringOptions = ['id', 'workspace', 'input', 'file', 'command', 'content', 'path', 'query', 'name', 'output-id', 'stream', 'type', 'mode', 'limit', 'cursor', 'offset', 'length', 'head', 'tail', 'start-line', 'line-count'];
+  const stringOptions = ['id', 'json', 'json-file', 'config', 'file', 'content', 'path', 'query', 'name', 'output-id', 'stream', 'type', 'mode', 'limit', 'cursor', 'offset', 'length', 'head', 'tail', 'start-line', 'line-count', 'source-path', 'target-path'];
   const { values: parsedValues, positionals, tokens } = parseArgs({ args:process.argv.slice(2), allowPositionals: true, tokens:true, strict:true, options: {
     ...Object.fromEntries(stringOptions.map(key => [key, { type: 'string' as const }])),
     version: { type: 'boolean', short: 'V' }, compact: { type: 'boolean' }, raw: { type: 'boolean' }, verbose: { type: 'boolean' },
-    'allow-empty': {type:'boolean'}, recursive: { type: 'boolean', short: 'r' }, help: { type: 'boolean', short: 'h' },
+    'allow-empty': {type:'boolean'}, append: {type:'boolean'}, overwrite: {type:'boolean'}, recursive: { type: 'boolean', short: 'r' }, help: { type: 'boolean', short: 'h' },
   } });
   const seenOptions=new Set<string>();
   for(const token of tokens){
@@ -26,63 +28,70 @@ async function main(): Promise<void> {
   }
   const values: Record<string, string | boolean | undefined> = parsedValues;
   if (values.version) { console.log(`arw ${ARW_CLI_VERSION}`); return; }
-  if (values.help || !positionals.length) { console.log(positionals.length ? helpForCommand(positionals[0]) : help); return; }
+  if (values.help || !positionals.length) { console.log(positionals.length ? publicCommandHelp(positionals[0]) : publicHelp); return; }
   const [verb, ...positional] = positionals;
-  const spec = Object.hasOwn(commands, verb) ? commands[verb] : undefined;
-  if (!spec) throw new Error('Unsupported command; use --help');
-  if ((values.raw || values.verbose) && verb !== 'exec') throw new Error('--raw and --verbose require exec');
-  if (values.raw && (values.verbose || values.compact)) throw new Error('--raw cannot be combined with --verbose or --compact');
-  if (values.workspace && values.id) throw new Error('Choose --id or --workspace');
-  values.id = values.id ?? values.workspace;
-  const binding=readWorkspaceBinding(process.cwd());
+  if (!isCliVerb(verb)) throw new Error('Unsupported command; use --help');
+  const spec = commands[verb];
+  for(const key of Object.keys(values)) {
+    if(!['id','config','compact','verbose'].includes(key)&&!cliOptions[verb].includes(key)) throw new Error(`Unsupported option for ${verb}: --${key}`);
+  }
+  if (values.append && values.overwrite) throw new Error('Choose --append or --overwrite');
+  if (values.id==='') throw new Error('--id requires a nonempty ID');
+  if (verb==='workspaces'&&values.id!==undefined) throw new Error('workspaces does not accept --id');
+  const binding=values.config===undefined?readWorkspaceBinding(process.cwd()):undefined;
   const boundWorkspace=verb!=='workspaces'&&!values.id&&Boolean(binding);
   if(boundWorkspace)values.id=binding!.workspaceId;
-  if (verb !== 'workspaces' && !values.id) throw new Error('--id is required: the current directory has no .awm/workspace.json binding; select a workspace from arw workspaces');
-  if (verb === 'workspaces' && values.id) throw new Error('workspaces does not accept --id');
-  if (values.file !== undefined && !['write', 'create', 'exec'].includes(verb)) throw new Error('--file requires write, create, or exec');
-  let args: Record<string, unknown> = values.input===undefined?{}:JSON.parse(String(values.input));
-  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('--input must be a JSON object');
-  if(!spec.positional && positional[0]?.startsWith('{')){
-    const structured=JSON.parse(positional.shift()!);
-    if(!structured||typeof structured!=='object'||Array.isArray(structured))throw new Error('JSON command input must be an object');
-    for(const [key,value] of Object.entries(structured)){
-      if(!spec.fields.includes(key))throw new Error(`Unsupported input field: ${key}`);
-      if(Object.hasOwn(args,key))throw new Error(`Duplicate argument: ${key}`);
-      args[key]=value;
-    }
+  if (verb !== 'workspaces' && values.config===undefined && !values.id) throw new Error('--id is required: the current directory has no .awm/workspace.json binding; select a workspace from arw workspaces');
+  if (values.file==='-' || values['json-file']==='-') throw new Error('Pass a local file path instead of -');
+  const jsonInput=values.json===undefined?undefined:String(values.json);
+  const jsonFileInput=values['json-file']===undefined?undefined:String(values['json-file']);
+  if(jsonInput!==undefined&&jsonFileInput!==undefined)throw new Error('Use either --json or --json-file, not both');
+  const payload=jsonInput??(jsonFileInput===undefined?undefined:await readFile(jsonFileInput,'utf8'));
+  let args: Record<string, unknown> = payload===undefined?{}:JSON.parse(payload);
+  if(payload!==undefined&&['list','read'].includes(verb)){
+    if(!Array.isArray(args))throw new Error(`${verb} JSON must be an array of requests`);
+    args={requests:args};
   }
-  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('--input must be a JSON object');
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('--json must be a JSON object');
   const assign = (key: string, value: unknown) => {
     if (!spec.fields.includes(key)) throw new Error(`Unsupported argument for ${verb}: ${key}`);
     if (Object.hasOwn(args, key)) throw new Error(`Duplicate argument: ${key}`);
     args[key] = value;
   };
-  for (const key of Object.keys(args)) if (!spec.fields.includes(key)) throw new Error(`Unsupported input field: ${key}`);
+  const jsonFields = verb==='find-text' ? spec.fields.filter(key=>key!=='limit') : spec.fields;
+  for (const key of Object.keys(args)) if (!jsonFields.includes(key)) throw new Error(`Unsupported input field: ${key}`);
+  if(['upload','download'].includes(verb)&&positional.length===1){
+    if(!binding||binding.workspaceId!==values.id)throw new Error('Pass a local path when not in the selected workspace placeholder');
+    if(verb==='upload')positional.unshift(process.cwd());
+    else positional.push(process.cwd());
+  }
+  if(verb==='write'&&values.path!==undefined){
+    if(positional.length!==1)throw new Error('Pass exactly one text argument');
+    assign('content',positional.shift());
+  }
   positional.forEach((value,index)=>{const key=spec.positional?.[index];if(!key)throw new Error('Too many arguments');assign(key,value)});
-  for(const key of stringOptions.filter(key=>!['id','workspace','input','file'].includes(key))){
+  for(const key of stringOptions.filter(key=>!['id','workspace','input','json','json-file','config','file'].includes(key))){
     if(values[key]===undefined)continue;
     const numeric=['limit','offset','length','head','tail','start-line','line-count'].includes(key);
     if(numeric&&(!/^\d+$/.test(String(values[key]))||!Number.isSafeInteger(Number(values[key]))))throw new Error(`Invalid --${key}`);
-    if(key==='name'&&['search','find'].includes(verb)){assign('query',values[key]);args.mode='names'}
+    if(key==='name'&&verb==='find-name'){assign('query',values[key]);args.mode='names'}
     else assign(key.replace(/-([a-z])/g,(_,letter:string)=>letter.toUpperCase()),numeric?Number(values[key]):values[key]);
   }
-  if(values.file!==undefined){
-    if(Object.hasOwn(args,verb==='exec'?'command':'content'))throw new Error('--file conflicts with inline input');
-    if(verb!=='exec'&&values.file!=='-')assertArwTextSize((await stat(String(values.file))).size);
-    const content=values.file==='-'?await new Promise<string>((resolve,reject)=>{let data='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>data+=chunk);process.stdin.on('end',()=>resolve(data));process.stdin.on('error',reject)}):await readFile(String(values.file),'utf8');
-    assign(verb==='exec'?'command':'content',content);
-  }
+  if(values.file!==undefined)assign('command',await readFile(String(values.file),'utf8'));
   if(values.recursive)assign('recursive',true);
+  if(verb==='write'&&(values.append||values.overwrite))assign('append',Boolean(values.append));
   if(typeof args.content==='string')assertArwTextSize(Buffer.byteLength(args.content));
   if(values['allow-empty']!==undefined)assign('allowEmpty',values['allow-empty']);
-  if(verb==='exec'&&!Object.hasOwn(args,'command')&&!process.stdin.isTTY){
-    process.stdin.setEncoding('utf8');
-    let command='';
-    for await(const chunk of process.stdin)command+=chunk;
-    assign('command',command);
+  if(verb==='exec'&&(typeof args.command!=='string'||!args.command.trim()))throw new Error('arw exec requires a command string');
+  if (verb === 'find-name') args.mode = 'names';
+  if (values.config!==undefined) {
+    if(verb!=='list'||Object.keys(args).some(key=>key!=='requests'))throw new Error('--config currently requires list with --json or --json-file');
+    const {result,failed}=await framedList(String(values.config),process.cwd(),values.id as string|undefined,args.requests);
+    console.log(JSON.stringify(result));
+    if(failed)process.exitCode=1;
+    return;
   }
-  if(verb==='exec'&&typeof args.command!=='string')throw new Error('arw exec requires a command string');
-  if (verb === 'find') args.mode = 'names';
+  if (verb === 'find-text' && args.mode !== undefined && !['content','files','count'].includes(String(args.mode))) throw new Error('--mode must be content, files, or count');
   if (verb !== 'workspaces') args.workspaceId = values.id;
   const catalog=await readWorkspaceCatalog(binding?.catalogPath);
   if(verb==='workspaces'){
@@ -107,6 +116,11 @@ async function main(): Promise<void> {
       ||(workspace.port??22)!==binding!.port||(workspace.user??'')!==binding!.user)
       throw new Error('Bound workspace identity has changed; reopen this AI terminal');
   }
+  if(!workspace&&boundWorkspace&&binding?.targetOnly){
+    const candidates=catalog.workspaces.filter(entry=>entry.status==='forwarded'&&entry.configPath&&entry.workspaceRoot===binding.remoteRoot&&entry.host===binding.host&&(entry.port??22)===binding.port&&(entry.user??'')===binding.user);
+    if(candidates.length===1){workspace=candidates[0];values.id=workspace.workspaceId;args.workspaceId=workspace.workspaceId;}
+    else if(candidates.length>1)throw new Error('Expired workspace ID matches multiple active workspaces; pass --id explicitly');
+  }
   if(!workspace)throw new Error('Workspace is unavailable; run arw workspaces again');
   if(!workspace.configPath||workspace.status!=='forwarded')throw new Error('Workspace is not connected; open its terminal connection in Tabby');
   const configPath=workspace.configPath;
@@ -117,10 +131,11 @@ async function main(): Promise<void> {
       .catch((error: unknown) => { throw new Error(describeNetworkError(error)); });
     const envelope = await response.json() as { result?: Record<string, unknown>; error?: string };
     if (!response.ok || !envelope.result) throw new Error(envelope.error ?? `CLI HTTP ${response.status}`);
-    if (envelope.result.status === 'error' || envelope.result.code) throw new Error(String(envelope.result.message ?? envelope.result.code));
+    if (envelope.result.status === 'error' || envelope.result.code) throw new Error(values.verbose ? JSON.stringify(envelope.result) : String(envelope.result.message ?? envelope.result.code));
     return envelope.result;
   };
-  const result = ['upload','download'].includes(verb) ? await transfer(verb as 'upload'|'download', args, invoke) : await invoke(spec.tool, args);
+  let result = ['upload','download'].includes(verb) ? await transfer(verb as 'upload'|'download', {...args,recursive:true,directoryDestination:true}, invoke) : await invoke(spec.tool, args);
+  if (['find-name','find-text'].includes(verb) && Array.isArray(result.results) && !result.results.length && result.complete===true) result={...result,status:'no_matches'};
   if (verb === 'exec' && values.raw) {
     if (result.truncated || result.completionKnown === false) process.stderr.write(JSON.stringify({outputId: result.outputId, nextOffsets: result.nextOffsets, truncated: result.truncated, captureTruncated: result.captureTruncated, hasMore: result.hasMore, completionKnown: result.completionKnown}) + '\n');
     process.stdout.write(String(result.stdout ?? '')); process.stderr.write(String(result.stderr ?? ''));
@@ -128,10 +143,11 @@ async function main(): Promise<void> {
   } else {
     const output = result;
     const compact = (value: unknown): unknown => Array.isArray(value) ? value.map(compact)
-      : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([key, value]) => !(key === 'status' && value === 'ok' || key === 'ok' && value === true)).map(([key, value]) => [key, compact(value)])) : value;
+      : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([key, value]) => !(key === 'status' && value === 'ok')).map(([key, value]) => [key, compact(value)])) : value;
     console.log(JSON.stringify(values.compact ? compact(output) : output));
     if (verb === 'exec') process.exitCode = typeof result.exitCode==='number'&&result.exitCode>=0&&result.exitCode<=255?result.exitCode:1;
-    if (Array.isArray(result.results) && result.results.some((entry: any) => entry.ok === false)) process.exitCode = 1;
+    if (result.status === 'no_matches') process.exitCode = 1;
+    if (Array.isArray(result.results) && result.results.some((entry: any) => entry.ok === false || entry.status === 'error')) process.exitCode = 1;
   }
 }
 main().catch(error => { console.error(`ARW: ${error instanceof Error ? error.message : String(error)}`); process.exitCode = 1; });
