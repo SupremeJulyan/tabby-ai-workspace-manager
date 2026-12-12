@@ -36,7 +36,7 @@ For a positional argument starting with a hyphen, quote the separator in PowerSh
 
 ## Workspace management
 
-- Expand **Remote Hosts** at the top of the sidebar and click **+** to open Tabby's SSH profile editor. Logins are grouped by host address. Hover over a login to open a remote directory or terminal. The last 10 directories for each profile are kept locally.
+- Expand **Remote Hosts** at the top of the sidebar and click **+** to open Tabby's SSH profile editor. Logins are grouped by host address. Click a single-login host or a login to switch to its tab or open one if needed. Use the arrows to expand lists and right-click a custom login to edit it. The last 10 directories for each profile are kept locally.
 - Edits and deletions of custom SSH profiles apply directly to Tabby. Imported profiles are read-only and can still be used to connect.
 - Manage, save, and switch between local, SSH, and WSL workspaces.
 - Remember each tab's browsing directory, expanded folders, and Git view.

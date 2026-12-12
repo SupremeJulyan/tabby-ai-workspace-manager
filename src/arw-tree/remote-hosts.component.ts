@@ -1,9 +1,9 @@
 import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core'
-import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
+import { isSshTab } from '../adapters/ssh-compat'
+import { isAiPane } from '../shared/pane-kind'
 import { Subscription } from 'rxjs'
-import { AppService, ConfigService, NotificationsService, PlatformService, PromptModalComponent } from 'tabby-core'
+import { AppService, ConfigService, NotificationsService, PlatformService, SplitTabComponent } from 'tabby-core'
 import type { SSHProfile } from 'tabby-ssh'
-import { posix } from 'node:path'
 import { loginKey, RemoteHost, RemoteLogin, TabbySshProfiles } from '../adapters/ssh-profiles'
 import { WorkspaceRegistry } from '../services/workspace-registry.service'
 import { t } from '../shared/i18n'
@@ -46,7 +46,7 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
 
     constructor (private ssh: TabbySshProfiles, private config: ConfigService, private registry: WorkspaceRegistry,
         private projects: ProjectStore, private app: AppService, private platform: PlatformService,
-        private modal: NgbModal, private notifications: NotificationsService, private change: ChangeDetectorRef) {}
+        private notifications: NotificationsService, private change: ChangeDetectorRef) {}
 
     ngOnInit (): void {
         this.subscriptions.add(this.config.changed$.subscribe(() => void this.refresh()))
@@ -160,14 +160,11 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
         return this.perform(() => this.ssh.add(host))
     }
 
-    editHost (host: RemoteHost): Promise<void> {
-        return this.perform(async () => {
-            const accounts = host.logins.filter(login => !login.readOnly)
-            const login = accounts.length === 1 ? accounts[0] : await this.app.showSelector(t('选择登录配置'),
-                accounts.map(account => ({name: account.name, description: account.user + '@' + host.host + ':' + account.port, result: account})))
-                .catch(() => undefined)
-            if (login) await this.ssh.manage(login, 'editProfile')
-        })
+    loginMenu (event: MouseEvent, login: RemoteLogin): void {
+        event.preventDefault()
+        this.platform.popupContextMenu([
+            { label: t('编辑登录配置'), click: () => void this.manage(login, 'editProfile') },
+        ], event)
     }
 
     manage (login: RemoteLogin, action: 'editProfile'|'deleteProfile'): Promise<void> {
@@ -179,18 +176,31 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
     }
 
     connect (login: RemoteLogin, directory?: string): Promise<void> {
-        return this.perform(() => this.ssh.connect(login, directory))
-    }
-
-    openDirectory (login: RemoteLogin): Promise<void> {
         return this.perform(async () => {
-            const prompt = this.modal.open(PromptModalComponent)
-            prompt.componentInstance.prompt = t('ARW：远程工作区绝对路径')
-            prompt.componentInstance.value = this.recent(login.key)[0] ?? '/'
-            const result = await prompt.result.catch(() => null)
-            if (!result) return
-            if (!validDirectory(result.value)) throw new Error(t('请输入有效的远程绝对路径'))
-            await this.ssh.connect(login, posix.normalize(result.value))
+            const active = this.app.activeTab
+            const tabs = this.app.tabs ?? []
+            const ordered = active ? [active, ...tabs.filter(tab => tab !== active)] : tabs
+            for (const top of ordered) {
+                const split = top as SplitTabComponent
+                const panes = split.getAllTabs?.() ?? [top]
+                const focused = split.getFocusedTab?.()
+                const matches = panes.filter(isSshTab).filter(tab => {
+                    if (isAiPane(tab) || !tab.profile || loginKey(tab.profile) !== login.key) return false
+                    const selection = this.registry.get(tab)
+                    const options = tab.profile.options as SSHProfile['options'] & { arwWorkspace?: { root?: string } }
+                    const root = selection?.workspace?.root ?? options?.arwWorkspace?.root
+                    return !directory || root === directory
+                })
+                const target = matches.find(tab => tab === focused) ?? matches[0]
+                if (!target) continue
+                this.app.selectTab(top)
+                if (target !== top) {
+                    this.registry.selectWorkspaceTerminal(split, target)
+                    split.focus(target)
+                }
+                return
+            }
+            await this.ssh.connect(login, directory)
         })
     }
 

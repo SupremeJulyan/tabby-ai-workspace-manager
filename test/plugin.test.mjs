@@ -155,7 +155,7 @@ test('remote hosts keep the last ten directories per login and ignore late refre
     const {adapter,records,Hosts}=sshProfileFixture()
     const [group]=await adapter.hosts(),[dev,ops]=group.logins
     const registry={current:{value:null},connectedSshTabs:[]}
-    const view=new Hosts(adapter,{},registry,{},{},{},{},{},{detectChanges(){}})
+    const view=new Hosts(adapter,{},registry,{},{},{},{},{detectChanges(){}})
     const profile={...records[1],options:{...records[1].options,user:dev.user,port:dev.port}}
     for(let i=1;i<=12;i++)view.rememberDirectory(profile,'/project/'+i)
     view.rememberDirectory(profile,'/project/9')

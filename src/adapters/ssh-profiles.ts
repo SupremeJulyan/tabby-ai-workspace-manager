@@ -29,11 +29,16 @@ export function loginKey (profile: PartialProfile<SSHProfile>): string {
 /** Keep the sidebar model limited to display fields. Tabby owns the full profiles and credentials. */
 @Injectable()
 export class TabbySshProfiles {
+    private profileCache?: Promise<PartialProfile<SSHProfile>[]>
+
     constructor (private profiles: ProfilesService, private config: ConfigService,
-        private app: AppService, private platform: PlatformService, private injector: Injector) {}
+        private app: AppService, private platform: PlatformService, private injector: Injector) {
+        config.changed$?.subscribe(() => { this.profileCache = undefined })
+    }
 
     private async list (): Promise<PartialProfile<SSHProfile>[]> {
-        const profiles = await this.profiles.getProfiles({ includeBuiltin: true, clone: true })
+        this.profileCache ??= this.profiles.getProfiles({ includeBuiltin: true, clone: true })
+        const profiles = await this.profileCache
         return profiles.filter(p => p.type === 'ssh' && (p.isTemplate || !this.config.store.profileBlacklist?.includes(p.id)))
     }
 
@@ -85,6 +90,7 @@ export class TabbySshProfiles {
         }
         await this.configure('newProfile', template)
     }
+
 
     private async resolve (login: RemoteLogin): Promise<PartialProfile<SSHProfile>> {
         const profile = (await this.list()).find(p => !p.isTemplate && p.id === login.id)

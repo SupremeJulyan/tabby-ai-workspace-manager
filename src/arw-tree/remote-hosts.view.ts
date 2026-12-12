@@ -19,8 +19,10 @@ export const REMOTE_HOSTS_TEMPLATE = `
   </div>
   <div *ngFor="let host of hosts; trackBy: trackHost">
     <div class="host-row" [class.active]="active(host) && !expandedHosts.has(host.host)">
-      <button class="entry" (click)="toggle(expandedHosts, host.host)" [attr.aria-expanded]="expandedHosts.has(host.host)" [title]="host.host">
+      <button class="expander" (click)="toggle(expandedHosts, host.host)" [attr.aria-expanded]="expandedHosts.has(host.host)" [attr.aria-label]="host.host">
         <i class="chevron fas" [class.fa-chevron-down]="expandedHosts.has(host.host)" [class.fa-chevron-right]="!expandedHosts.has(host.host)"></i>
+      </button>
+      <button class="entry" (click)="toggle(expandedHosts, host.host)" [title]="host.host">
         <i class="fas fa-server" [class.online]="showStatus && connected(host)"></i>
         <span class="label">{{host.logins.length === 1 ? host.logins[0].name || host.host : host.host}}</span>
         <small *ngIf="host.logins.length === 1 && host.logins[0].name && !host.logins[0].name.includes(host.host)">{{host.host}}</small>
@@ -29,7 +31,6 @@ export const REMOTE_HOSTS_TEMPLATE = `
       <div class="actions">
         <button class="tool" [disabled]="busy" (click)="add(host)" [title]="'添加主机登录配置' | arwTranslate" [attr.aria-label]="'添加主机登录配置' | arwTranslate"><i class="fas fa-plus"></i></button>
         <ng-container *ngIf="editable(host)">
-          <button class="tool" [disabled]="busy" (click)="editHost(host)" [title]="'打开主机配置' | arwTranslate" [attr.aria-label]="'打开主机配置' | arwTranslate"><i class="fas fa-cog"></i></button>
           <button class="tool remove" [disabled]="busy" (click)="removeHost(host)" [title]="'删除此主机的自建配置' | arwTranslate" [attr.aria-label]="'删除此主机的自建配置' | arwTranslate"><i class="far fa-trash-alt"></i></button>
         </ng-container>
       </div>
@@ -37,19 +38,18 @@ export const REMOTE_HOSTS_TEMPLATE = `
     <div class="children" *ngIf="expandedHosts.has(host.host)">
       <div *ngFor="let login of host.logins; trackBy: trackLogin">
         <div class="host-row" [class.active]="activeKey === login.key">
-          <button class="entry" (click)="recent(login.key).length ? toggle(expandedLogins, login.key) : connect(login)"
-            [attr.aria-expanded]="recent(login.key).length ? expandedLogins.has(login.key) : null" [title]="description(login)">
-            <i class="chevron fas" [class.fa-chevron-down]="recent(login.key).length && expandedLogins.has(login.key)" [class.fa-chevron-right]="recent(login.key).length && !expandedLogins.has(login.key)"></i>
+          <button class="expander" [disabled]="!recent(login.key).length" (click)="toggle(expandedLogins, login.key)"
+            [attr.aria-expanded]="expandedLogins.has(login.key)" [attr.aria-label]="login.name">
+            <i *ngIf="recent(login.key).length" class="chevron fas" [class.fa-chevron-down]="expandedLogins.has(login.key)" [class.fa-chevron-right]="!expandedLogins.has(login.key)"></i>
+          </button>
+          <button class="entry" (click)="connect(login)" (contextmenu)="!login.readOnly && loginMenu($event, login)" [title]="description(login)">
             <i class="far fa-user" [class.online]="showStatus && status.has(login.key)"></i>
             <span class="label">{{login.user || ('登录时询问' | arwTranslate)}}{{login.port === 22 ? '' : ':' + login.port}}</span>
             <small *ngIf="host.logins.length > 1" class="profile-name">{{login.name}}</small>
             <small *ngIf="showStatus" class="state" [class.online]="status.has(login.key)" [class.failed]="status.get(login.key) === '转发错误'">{{ (status.get(login.key) || '未连接') | arwTranslate }}</small>
           </button>
           <div class="actions">
-            <button class="tool" [disabled]="busy" (click)="openDirectory(login)" [title]="'打开远程目录' | arwTranslate" [attr.aria-label]="'打开远程目录' | arwTranslate"><i class="far fa-folder-open"></i></button>
-            <button class="tool" [disabled]="busy" (click)="connect(login)" [title]="'打开远程终端' | arwTranslate" [attr.aria-label]="'打开远程终端' | arwTranslate"><i class="fas fa-terminal"></i></button>
             <ng-container *ngIf="!login.readOnly">
-              <button class="tool" [disabled]="busy" (click)="manage(login,'editProfile')" [title]="'编辑登录配置' | arwTranslate" [attr.aria-label]="'编辑登录配置' | arwTranslate"><i class="fas fa-cog"></i></button>
               <button class="tool remove" [disabled]="busy" (click)="manage(login,'deleteProfile')" [title]="'删除配置' | arwTranslate" [attr.aria-label]="'删除配置' | arwTranslate"><i class="far fa-trash-alt"></i></button>
             </ng-container>
           </div>
@@ -58,7 +58,6 @@ export const REMOTE_HOSTS_TEMPLATE = `
           <div class="host-row" *ngFor="let path of recent(login.key)">
             <button class="entry directory" [disabled]="busy" (click)="connect(login,path)" [title]="path"><i class="far fa-folder"></i><span class="label">{{path}}</span></button>
             <div class="actions">
-              <button class="tool" [disabled]="busy" (click)="connect(login,path)" [title]="'打开远程终端' | arwTranslate" [attr.aria-label]="'打开远程终端' | arwTranslate"><i class="fas fa-terminal"></i></button>
               <button class="tool remove" (click)="forget(login,path)" [title]="'移除历史记录' | arwTranslate" [attr.aria-label]="'移除历史记录' | arwTranslate"><i class="fas fa-times"></i></button>
             </div>
           </div>
@@ -90,6 +89,7 @@ strong{font-weight:600}
 .tool:hover i,.tool:focus-visible i,.panel-toggle:hover i{color:inherit}
 .remove:hover i,.failed,.host-error{color:#ec9b8c}
 #arw-host-list{overflow:auto;min-height:0;padding:0 10px 6px 12px}
+.expander{flex:none;width:max(16px,1em);min-height:27px;justify-content:center}
 .host-row{min-height:27px;padding:0 2px;border-radius:4px}
 .host-row:hover,.host-row:focus-within{background:var(--arw-hover)}
 .host-row.active{background:color-mix(in srgb,var(--arw-accent) 14%,transparent)}
