@@ -66,7 +66,7 @@ function load(ssh = { SSHTabComponent }, dom = {}) {
 }
 
 function sshProfileFixture() {
-    const plugin=load(),calls=[],opened=[]
+    const plugin=load(),calls=[],opened=[];let profileReads=0
     const Hosts=plugin.default.ngModule.declarations.find(c=>c.component?.selector==='arw-remote-hosts')
     const Adapter=Hosts.component.providers[0]
     const records=[
@@ -79,7 +79,7 @@ function sshProfileFixture() {
         {id:'local',name:'Local',type:'local',options:{host:'server'}},
     ]
     const profiles={
-        async getProfiles({clone}) { return clone ? structuredClone(records) : records },
+        async getProfiles({clone}) { profileReads++;return clone ? structuredClone(records) : records },
         getConfigProxyForProfile(p) { return {...p,options:{user:'default',port:22,scripts:[{expect:'prompt',send:'echo ready'}],...p.options}} },
         async bulkDeleteProfiles(filter) { calls.push(['bulk',records.filter(filter).map(p=>p.id)]) },
         async openNewTabForProfile(p) { opened.push(p);return {} },
@@ -101,17 +101,20 @@ function sshProfileFixture() {
     const config={store:{profileBlacklist:['hidden']},async save(){calls.push(['save'])}}
     const app={openNewTab:params=>opened.push(params.inputs.profile)}
     const platform={response:1,async showMessageBox(options){assert.equal(options.cancelId,1);return {response:this.response}}}
-    return {adapter:new Adapter(profiles,config,app,platform,injector),calls,records,opened,platform,Hosts}
+    return {adapter:new Adapter(profiles,config,app,platform,injector),calls,records,opened,platform,Hosts,get profileReads(){return profileReads}}
 }
 
-test('remote hosts group Tabby SSH logins by address and use native profile dialogs',async()=>{
-    const {adapter,calls,records}=sshProfileFixture(),original=structuredClone(records)
+test('remote hosts group Tabby SSH logins by address and use native profile dialogs without reloading profiles on add',async()=>{
+    const fixture=sshProfileFixture(),{adapter,calls,records}=fixture,original=structuredClone(records)
     const hosts=await adapter.hosts(),[server,gateway]=hosts
     assert.deepEqual(Array.from(hosts,h=>h.host),['server','gateway'])
     assert.deepEqual(Array.from(server.logins,p=>[p.user,p.port,p.readOnly]),[['default',22,false],['ops',2222,false],['external',22,true]])
     assert.doesNotMatch(JSON.stringify(hosts),/never-display/)
+    const loadedProfileReads=fixture.profileReads
     await adapter.add()
+    assert.equal(fixture.profileReads,loadedProfileReads,'opening the add dialog reuses the loaded SSH template')
     await adapter.add(gateway)
+    assert.equal(fixture.profileReads,loadedProfileReads,'adding a host login does not fetch profiles again')
     await adapter.manage(server.logins[0],'editProfile')
     await adapter.removeHost(gateway)
     await assert.rejects(adapter.manage(server.logins[2],'deleteProfile'))

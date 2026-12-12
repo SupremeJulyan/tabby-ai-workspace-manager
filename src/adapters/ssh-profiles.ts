@@ -29,12 +29,18 @@ export function loginKey (profile: PartialProfile<SSHProfile>): string {
 /** Keep the sidebar model limited to display fields. Tabby owns the full profiles and credentials. */
 @Injectable()
 export class TabbySshProfiles {
+    private templateProfile?: PartialProfile<SSHProfile>
+    private profilesLoaded = false
+
     constructor (private profiles: ProfilesService, private config: ConfigService,
         private app: AppService, private platform: PlatformService, private injector: Injector) {}
 
     private async list (): Promise<PartialProfile<SSHProfile>[]> {
         const profiles = await this.profiles.getProfiles({ includeBuiltin: true, clone: true })
-        return profiles.filter(p => p.type === 'ssh' && (p.isTemplate || !this.config.store.profileBlacklist?.includes(p.id)))
+        const sshProfiles=profiles.filter(p => p.type === 'ssh' && (p.isTemplate || !this.config.store.profileBlacklist?.includes(p.id)))
+        this.templateProfile=sshProfiles.find(profile=>profile.isTemplate)
+        this.profilesLoaded=true
+        return sshProfiles
     }
 
     async hosts (): Promise<RemoteHost[]> {
@@ -77,7 +83,9 @@ export class TabbySshProfiles {
     }
 
     async add (host?: RemoteHost): Promise<void> {
-        const template = (await this.list()).find(profile => profile.isTemplate)
+        if(!this.profilesLoaded)await this.list()
+        const cached=this.templateProfile
+        const template=cached?{...cached,options:{...cached.options}}:undefined
         if (!template) throw new Error(t('找不到 Tabby SSH 配置模板'))
         if (host) {
             const ports = new Set(host.logins.map(login => login.port))
