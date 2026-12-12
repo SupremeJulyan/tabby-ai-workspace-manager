@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const cli = (...args: string[]) => promisify(execFile)(process.execPath, [resolve('dist/arw.cjs'),...args], {
   env: {...process.env, TABBY_CONFIG_DIRECTORY: '/missing/arw-help-config'},
 });
-const supported = ['workspaces','current-file','list','read','find-text','find-name','edit','write','create','delete','chmod','move','upload','download','output','exec'];
+const supported = ['workspaces','current-file','list','read','find-text','find-name','edit','write','create_file','create_dir','delete','chmod','move','upload','download','output','exec'];
 const removed = ['search','find','list-many','read-many','batch','git-pull','git-push'];
 
 test('help exposes only the public commands and works offline', async () => {

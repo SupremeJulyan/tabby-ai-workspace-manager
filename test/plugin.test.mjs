@@ -697,8 +697,8 @@ test('ARW settings persist multiple startup, recovery, and proxy commands',async
     const defaultConfig={store:{omw:{}},async save(){}}
     const defaultSettings=new (new provider.useClass().getComponentType())(defaultConfig,profiles)
     assert.equal(defaultSettings.agents.length,2)
-    assert.equal(defaultSettings.agents[0].command,'codex --sandbox danger-full-access --ask-for-approval on-request')
-    assert.equal(defaultSettings.agents[0].resumeCommand,'codex resume --last --sandbox danger-full-access --ask-for-approval on-request')
+    assert.equal(defaultSettings.agents[0].command,'codex --no-daemon --sandbox danger-full-access --ask-for-approval on-request')
+    assert.equal(defaultSettings.agents[0].resumeCommand,'codex resume --last --no-daemon --sandbox danger-full-access --ask-for-approval on-request')
     assert.equal(defaultSettings.agents[1].command,'claude --dangerously-skip-permissions')
     assert.equal(defaultSettings.agents[1].resumeCommand,'claude --continue --dangerously-skip-permissions')
     await defaultSettings.save()

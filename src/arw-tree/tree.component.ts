@@ -518,6 +518,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             remote_read:t('读取文件'), remote_read_many:t('批量读取文件'),
             remote_search:t('搜索文件内容或名称'), remote_output:t('读取命令输出'),
             remote_write:t('写入文件'), remote_edit:t('编辑文件'), remote_create:t('创建文件或目录'),
+            remote_create_file:t('创建文件'), remote_create_dir:t('创建文件夹'),
             remote_delete:t('删除文件或目录'), remote_chmod:t('修改文件权限'), remote_move:t('移动文件或目录'),
             run_remote_command:t('执行命令'), arw_cli_batch:t('批量操作'), list_remote_workspaces:t('查询工作区'),
         }

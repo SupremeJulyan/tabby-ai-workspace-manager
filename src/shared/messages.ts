@@ -461,6 +461,8 @@ export const englishMessages: Record<string,string> = {
     "读取命令输出": "Read command output",
     "编辑文件": "Edit file",
     "创建文件或目录": "Create file or directory",
+    "创建文件": "Create file",
+    "创建文件夹": "Create directory",
     "删除文件或目录": "Delete file or directory",
     "修改文件权限": "Change file permissions",
     "移动文件或目录": "Move file or directory",
