@@ -30,7 +30,7 @@ export const cliOptions: Record<CliVerb, readonly string[]> = {
   output: ['output-id','stream','offset','length'], exec: ['file','raw'],
 };
 const details: Partial<Record<CliVerb,string>> = {
-  list: 'For multiple directories, pass 1–16 {path, limit?, cursor?} objects with --json JSON or --json-file FILE. Continue with nextCursor. Use --config FILE to select a framed IPC connection for a batch.',
+  list: 'For multiple directories, pass 1–16 {path, limit?, cursor?} objects with --json JSON or --json-file FILE. Continue with nextCursor. An omitted single path lists the workspace root.',
   read: 'For multiple files, pass 1–16 path and selection objects with --json JSON or --json-file FILE. Continue byte reads with nextOffset.',
   'find-text': 'Text patterns are newline-separated. Use --json or --json-file for fixedStrings, ignoreCase, contextLines, include and excludeDirs.',
   'find-name': 'Matches file basenames. Named options: --name GLOB --path PATH.',
@@ -47,7 +47,9 @@ Read:      list, read, find-text, find-name, output
 Write:     edit, write, create, delete, chmod, move, upload, download
 Execute:   exec
 
-Run arw COMMAND --help for syntax. Options: --id ID, --compact, --verbose, --version.
+Run arw COMMAND --help for syntax. Options: --id ID, --config FILE, --compact, --verbose, --version.
+Connection selection: --config FILE, then ARW_CONFIG, then .arw-connection.json beside the CLI.
+If none is set or present, use the Tabby workspace catalog.
 `;
 export function publicCommandHelp(verb: string): string {
   if (!isCliVerb(verb)) throw new Error('Unsupported command; use --help');

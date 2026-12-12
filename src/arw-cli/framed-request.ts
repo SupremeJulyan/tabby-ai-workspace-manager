@@ -3,19 +3,43 @@ import { lstat, readFile, realpath, rename, unlink, writeFile } from 'node:fs/pr
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { cliIpcRequest, readCliIpcConnection } from './cli-ipc';
 
-export async function framedList(configPath: string, cwd: string, id: string | undefined, requests: unknown) {
-  if (!Array.isArray(requests) || requests.length < 1 || requests.length > 16 || requests.some(r =>
-    !r || typeof r.path !== 'string' || !r.path || Object.keys(r).some(k => !['path','limit','cursor'].includes(k)) ||
-    (r.limit !== undefined && (!Number.isInteger(r.limit) || r.limit < 1 || r.limit > 10000)) ||
-    (r.cursor != null && (typeof r.cursor !== 'string' || r.cursor.length > 2048)))) {
-    throw new Error('list --config requires 1 to 16 requests with path, optional limit (1–10000) and cursor');
+function listItem(value: unknown, requirePath: boolean) {
+  const item = value as {path?: string; limit?: number; cursor?: string | null} | undefined;
+  if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).some(key => !['path','limit','cursor'].includes(key)) ||
+    ((requirePath || item.path !== undefined) && (typeof item.path !== 'string' || !item.path)) ||
+    (item.limit !== undefined && (!Number.isInteger(item.limit) || item.limit < 1 || item.limit > 10000)) ||
+    (item.cursor != null && (typeof item.cursor !== 'string' || item.cursor.length > 2048))) {
+    throw new Error('Invalid list request: expected path, optional limit (1–10000) and cursor');
   }
+  return {path:item.path, limit:item.limit, cursor:item.cursor ?? undefined};
+}
+
+function listArguments(args: Record<string, unknown>): object {
+  const batch = Object.hasOwn(args, 'requests');
+  let listArgs: object;
+  if (batch) {
+    if (Object.keys(args).length > 1) throw new Error('Pass batch paths, limits and cursors inside the JSON array');
+    const requests = args.requests;
+    if (!Array.isArray(requests) || requests.length < 1 || requests.length > 16) throw new Error('list requires 1 to 16 directory requests');
+    listArgs = {requests:requests.map(item => listItem(item,true))};
+  } else listArgs = listItem(args,false);
+  return listArgs;
+}
+
+export async function framedRequest(configPath: string, cwd: string, id: string | undefined, name: string, args: Record<string, unknown>) {
+  const requestArgs = name === 'remote_list' ? listArguments(args) : args;
   const config = await readCliIpcConnection(configPath);
   const invoke = async (name: string, args: object) => {
     const envelope = await cliIpcRequest<{result?: unknown}>(config, 'cli', {name, arguments: args});
     if (!envelope || !Object.hasOwn(envelope, 'result')) throw new Error('CLI IPC returned no result');
     return envelope.result;
   };
+  if (name === 'list_remote_workspaces') {
+    const result = await invoke(name, {});
+    const list = Array.isArray(result) ? result : (result as {workspaces?: unknown})?.workspaces;
+    if (!Array.isArray(list)) throw new Error('Invalid CLI IPC workspace list');
+    return {result:{workspaces:list.map(({localRoot:_localRoot,...entry})=>entry)},failed:false};
+  }
   let refresh: (() => Promise<void>) | undefined;
   if (id === undefined) {
     const directory = join(cwd, '.awm');
@@ -61,16 +85,17 @@ export async function framedList(configPath: string, cwd: string, id: string | u
     }
   }
   if (!id?.trim()) throw new Error('Nonempty --id required');
-  const result = await invoke('remote_list', {workspaceId: id, requests: requests.map(({path, limit, cursor}) => ({path, limit, cursor: cursor ?? undefined}))});
-  if (!result || typeof result !== 'object') throw new Error('Invalid CLI IPC list result');
-  const output = result as {status?: string; code?: unknown; message?: string; results?: {status?: string; ok?: boolean}[]};
-  const operationFailed = output.status === 'error' || Boolean(output.code);
-  if (!Array.isArray(output.results)) {
-    // Preserve structured application errors and their exit status, without refreshing the marker.
-    if (operationFailed) return {result, failed: true};
-    throw new Error('Invalid CLI IPC list result: missing results');
+  const result = await invoke(name, {...requestArgs, workspaceId:id});
+  if (result === null && name === 'current_remote_file') return {result:null, failed:false};
+  if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Invalid CLI IPC result');
+  const output = result as Record<string, unknown>;
+  if (output.status === 'error' || output.code) return {result:output, failed:true};
+  if (name === 'remote_list' || (name === 'remote_read' && Object.hasOwn(args,'requests'))) {
+    const key = Object.hasOwn(args,'requests') ? 'results' : 'entries';
+    if (!Array.isArray(output[key])) throw new Error(`Invalid CLI IPC result: missing ${key}`);
   }
-  const failed = operationFailed || output.results.some(r => r?.status === 'error' || r?.ok === false);
+  const failed = (Array.isArray(output.results) && output.results.some(r => r?.status === 'error' || r?.ok === false)) ||
+    output.status === 'no_matches' || (name === 'run_remote_command' && output.exitCode !== 0);
   if (!failed) await refresh?.();
-  return {result, failed};
+  return {result:output, failed};
 }

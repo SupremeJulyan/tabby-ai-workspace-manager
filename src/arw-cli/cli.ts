@@ -1,17 +1,24 @@
 #!/usr/bin/env node
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { assertArwTextSize } from './text-limit';
 import { parseArgs } from 'node:util';
 import { readWorkspaceCatalog } from './workspace-catalog';
 import { describeNetworkError } from './network-error';
 import { ipcFetch, parseIpcConnection } from './ipc-client';
 import { transfer } from './transfers';
-import { framedList } from './framed-list';
+import { framedRequest } from './framed-request';
 import { commands } from './commands';
 import { cliOptions, isCliVerb, publicHelp, publicCommandHelp } from './cli-interface';
 import { readWorkspaceBinding } from './workspace-binding';
 
 declare const ARW_CLI_VERSION: string;
+
+function compact(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(compact);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).filter(([key, item]) => !(key === 'status' && item === 'ok')).map(([key, item]) => [key, compact(item)]));
+}
 
 async function main(): Promise<void> {
   const stringOptions = ['id', 'json', 'json-file', 'config', 'file', 'content', 'path', 'query', 'name', 'output-id', 'stream', 'type', 'mode', 'limit', 'cursor', 'offset', 'length', 'head', 'tail', 'start-line', 'line-count', 'source-path', 'target-path'];
@@ -38,10 +45,18 @@ async function main(): Promise<void> {
   if (values.append && values.overwrite) throw new Error('Choose --append or --overwrite');
   if (values.id==='') throw new Error('--id requires a nonempty ID');
   if (verb==='workspaces'&&values.id!==undefined) throw new Error('workspaces does not accept --id');
-  const binding=values.config===undefined?readWorkspaceBinding(process.cwd()):undefined;
+  const explicitConfig = values.config ?? process.env.ARW_CONFIG;
+  if (explicitConfig === '') throw new Error('Connection config path must not be empty');
+  const defaultConfig = join(dirname(process.argv[1]), '.arw-connection.json');
+  const framedConfig = explicitConfig === undefined
+    ? await lstat(defaultConfig).then(() => defaultConfig, (error: NodeJS.ErrnoException) => {
+      if(error.code !== 'ENOENT') throw error;
+      return undefined;
+    }) : String(explicitConfig);
+  const binding=framedConfig===undefined?readWorkspaceBinding(process.cwd()):undefined;
   const boundWorkspace=verb!=='workspaces'&&!values.id&&Boolean(binding);
   if(boundWorkspace)values.id=binding!.workspaceId;
-  if (verb !== 'workspaces' && values.config===undefined && !values.id) throw new Error('--id is required: the current directory has no .awm/workspace.json binding; select a workspace from arw workspaces');
+  if (verb !== 'workspaces' && framedConfig===undefined && !values.id) throw new Error('--id is required: the current directory has no .awm/workspace.json binding; select a workspace from arw workspaces');
   if (values.file==='-' || values['json-file']==='-') throw new Error('Pass a local file path instead of -');
   const jsonInput=values.json===undefined?undefined:String(values.json);
   const jsonFileInput=values['json-file']===undefined?undefined:String(values['json-file']);
@@ -60,7 +75,8 @@ async function main(): Promise<void> {
   };
   const jsonFields = verb==='find-text' ? spec.fields.filter(key=>key!=='limit') : spec.fields;
   for (const key of Object.keys(args)) if (!jsonFields.includes(key)) throw new Error(`Unsupported input field: ${key}`);
-  if(['upload','download'].includes(verb)&&positional.length===1){
+  if(framedConfig!==undefined&&verb==='upload'&&positional.length===1)assign('remotePath',positional.shift());
+  if(framedConfig===undefined&&['upload','download'].includes(verb)&&positional.length===1){
     if(!binding||binding.workspaceId!==values.id)throw new Error('Pass a local path when not in the selected workspace placeholder');
     if(verb==='upload')positional.unshift(process.cwd());
     else positional.push(process.cwd());
@@ -84,14 +100,26 @@ async function main(): Promise<void> {
   if(values['allow-empty']!==undefined)assign('allowEmpty',values['allow-empty']);
   if(verb==='exec'&&(typeof args.command!=='string'||!args.command.trim()))throw new Error('arw exec requires a command string');
   if (verb === 'find-name') args.mode = 'names';
-  if (values.config!==undefined) {
-    if(verb!=='list'||Object.keys(args).some(key=>key!=='requests'))throw new Error('--config currently requires list with --json or --json-file');
-    const {result,failed}=await framedList(String(values.config),process.cwd(),values.id as string|undefined,args.requests);
-    console.log(JSON.stringify(result));
-    if(failed)process.exitCode=1;
+  if (verb === 'find-text' && args.mode !== undefined && !['content','files','count'].includes(String(args.mode))) throw new Error('--mode must be content, files, or count');
+  if (framedConfig!==undefined) {
+    if (verb==='upload') {
+      if (!args.remotePath) throw new Error('Remote upload directory is required');
+      args={remoteDirectory:args.remotePath,...(typeof args.localPath==='string' ? {localPaths:[resolve(args.localPath)]} : {})};
+    }
+    if (verb==='download') {
+      if (!args.remotePath) throw new Error('Remote download path is required');
+      if(typeof args.localPath==='string')args.localPath=resolve(args.localPath);
+    }
+    const {result,failed}=await framedRequest(framedConfig,process.cwd(),values.id as string|undefined,spec.tool,args);
+    if (values.raw && result && result.status!=='error' && !result.code) {
+      process.stdout.write(String(result.stdout ?? ''));
+      process.stderr.write(String(result.stderr ?? ''));
+      if(result.truncated)process.stderr.write('\n'+JSON.stringify({arwOutput:result})+'\n');
+    } else console.log(JSON.stringify(values.compact ? compact(result) : result));
+    const exitCode=result?.exitCode;
+    process.exitCode=verb==='exec'&&typeof exitCode==='number'&&Number.isInteger(exitCode)&&exitCode>=0&&exitCode<=255 ? exitCode : Number(failed);
     return;
   }
-  if (verb === 'find-text' && args.mode !== undefined && !['content','files','count'].includes(String(args.mode))) throw new Error('--mode must be content, files, or count');
   if (verb !== 'workspaces') args.workspaceId = values.id;
   const catalog=await readWorkspaceCatalog(binding?.catalogPath);
   if(verb==='workspaces'){
@@ -141,10 +169,7 @@ async function main(): Promise<void> {
     process.stdout.write(String(result.stdout ?? '')); process.stderr.write(String(result.stderr ?? ''));
     process.exitCode=typeof result.exitCode==='number'&&result.exitCode>=0&&result.exitCode<=255?result.exitCode:1;
   } else {
-    const output = result;
-    const compact = (value: unknown): unknown => Array.isArray(value) ? value.map(compact)
-      : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([key, value]) => !(key === 'status' && value === 'ok')).map(([key, value]) => [key, compact(value)])) : value;
-    console.log(JSON.stringify(values.compact ? compact(output) : output));
+    console.log(JSON.stringify(values.compact ? compact(result) : result));
     if (verb === 'exec') process.exitCode = typeof result.exitCode==='number'&&result.exitCode>=0&&result.exitCode<=255?result.exitCode:1;
     if (result.status === 'no_matches') process.exitCode = 1;
     if (Array.isArray(result.results) && result.results.some((entry: any) => entry.ok === false || entry.status === 'error')) process.exitCode = 1;

@@ -222,7 +222,7 @@ test('CLI performs structured reads and listings, searches, edits, and file mana
   await symlink(tmpdir(), join(root, 'escape'));
   await assert.rejects(cli('create', 'escape/forbidden', 'file'), /escapes/);
   await assert.rejects(cli('upload', source, 'escape'), /escapes/);
-  await assert.rejects(cli('read', 'a.txt', '--config', config), /--config currently requires list/);
+  await assert.rejects(cli('read', 'a.txt', '--config', join(root,'missing-config.json')), /ENOENT/);
   const rawCli = (...args: string[]) => execute(process.execPath, [resolve('dist/arw.cjs'), ...args], {env: {...process.env, TABBY_CONFIG_DIRECTORY: root}});
   await assert.rejects(rawCli('read', 'a.txt'), /--id is required/);
   await assert.rejects(rawCli('read', 'a.txt', '--workspace', 'missing'), /Unknown option.*--workspace/);
