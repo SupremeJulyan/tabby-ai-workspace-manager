@@ -24,22 +24,20 @@ export async function cleanupLegacyPlaceholders(configDirectory:string):Promise<
     }
     for(const placeholder of placeholders){
         try{
-            removeGeneratedAgentGuidance(placeholder)
             const directory=join(placeholder,'.awm')
             if(!await plainDirectory(directory))continue
             const file=join(directory,'workspace.json')
-            try{
-                const info=await lstat(file)
-                if(info.isFile()&&info.size<65536){
-                    let metadata:any
-                    try{metadata=JSON.parse(await readFile(file,'utf8'))}catch{continue}
-                    if(metadata?.version===2)continue
-                    if(typeof metadata?.remoteRoot==='string'&&typeof metadata.host==='string'){
-                        const matches=[agentCwdPath,legacyAgentCwdPath].some(make=>make(metadata.remoteRoot,storage,metadata,metadata.terminalOnly===true,metadata.workspaceId)===placeholder)
-                        if(matches)removeLegacyAgentMetadata(placeholder,metadata.remoteRoot)
-                    }
-                }
-            }catch(error){if(!missing(error))throw error}
+            let info
+            try{info=await lstat(file)}catch(error){if(missing(error))continue;throw error}
+            if(!info.isFile()||info.size>=65536)continue
+            let metadata:any
+            try{metadata=JSON.parse(await readFile(file,'utf8'))}catch{continue}
+            // Current v2 bindings and unbound placeholders keep their generated AGENTS.md.
+            if(metadata?.version===2||metadata?.version!==1||typeof metadata?.remoteRoot!=='string'||typeof metadata.host!=='string')continue
+            const matches=[agentCwdPath,legacyAgentCwdPath].some(make=>make(metadata.remoteRoot,storage,metadata,metadata.terminalOnly===true,metadata.workspaceId)===placeholder)
+            if(!matches)continue
+            removeGeneratedAgentGuidance(placeholder)
+            removeLegacyAgentMetadata(placeholder,metadata.remoteRoot)
             try{await rmdir(directory)}catch(error){if(!['ENOENT','ENOTEMPTY','EEXIST'].includes((error as NodeJS.ErrnoException).code??''))throw error}
         }catch(error){console.warn('ARW: could not clean legacy placeholder',placeholder,String(error))}
     }
