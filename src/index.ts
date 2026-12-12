@@ -15,6 +15,7 @@ import { ForwardingService } from './arw-cli/forwarding.service'
 import { WorkspaceTerminalDecorator } from './providers/workspace.decorator'
 import { WorkspaceRegistry } from './services/workspace-registry.service'
 import { ArwTreeComponent } from './arw-tree/tree.component'
+import { ArwRemoteHostsComponent } from './arw-tree/remote-hosts.component'
 import { ArwPreviewComponent } from './arw-tree/preview.component'
 import { ArwEditorComponent } from './arw-tree/editor.component'
 import { SidebarService } from './arw-tree/sidebar.service'
@@ -32,7 +33,7 @@ import { FileRecoveryProvider } from './providers/file-recovery.provider'
 
 @NgModule({
     imports:[CommonModule,FormsModule],
-    declarations:[ArwTreeComponent,ArwEditorComponent,ArwSettingsComponent,ArwPreviewComponent,ArwTranslatePipe],
+    declarations:[ArwTreeComponent,ArwEditorComponent,ArwSettingsComponent,ArwPreviewComponent,ArwTranslatePipe,ArwRemoteHostsComponent],
     providers: [
         WorkspacesService,
         GitTasksService,

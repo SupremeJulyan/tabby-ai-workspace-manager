@@ -65,6 +65,141 @@ function load(ssh = { SSHTabComponent }, dom = {}) {
         ArwContextMenuProvider: menu.useClass, exports: Object.keys(module.exports) }
 }
 
+function sshProfileFixture() {
+    const plugin=load(),calls=[],opened=[]
+    const Hosts=plugin.default.ngModule.declarations.find(c=>c.component?.selector==='arw-remote-hosts')
+    const Adapter=Hosts.component.providers[0]
+    const records=[
+        {id:'template',name:'SSH',type:'ssh',isTemplate:true,isBuiltin:true,options:{host:'',port:22,user:'root'}},
+        {id:'dev',name:'Dev',type:'ssh',options:{host:'server',password:'never-display',jumpHost:'jump'}},
+        {id:'ops',name:'Ops',type:'ssh',options:{host:'server',port:2222,user:'ops'}},
+        {id:'import',name:'Imported',type:'ssh',isBuiltin:true,options:{host:'server',user:'external'}},
+        {id:'jump',name:'Jump',type:'ssh',options:{host:'gateway',port:2022,user:'admin'}},
+        {id:'hidden',name:'Hidden',type:'ssh',options:{host:'server'}},
+        {id:'local',name:'Local',type:'local',options:{host:'server'}},
+    ]
+    const profiles={
+        async getProfiles({clone}) { return clone ? structuredClone(records) : records },
+        getConfigProxyForProfile(p) { return {...p,options:{user:'default',port:22,scripts:[{expect:'prompt',send:'echo ready'}],...p.options}} },
+        async bulkDeleteProfiles(filter) { calls.push(['bulk',records.filter(filter).map(p=>p.id)]) },
+        async openNewTabForProfile(p) { opened.push(p);return {} },
+        async newTabParametersForProfile(p) {
+            // Only SSH options known to the provider are enumerable on the returned profile.
+            const {arwWorkspace,...options}=p.options
+            return {type:SSHTabComponent,inputs:{profile:{...p,options}}}
+        },
+    }
+    class ProfilesTab {
+        newProfile(p) { calls.push(['new',p]) }
+        editProfile(p) { calls.push(['edit',p.id]) }
+        deleteProfile(p) { calls.push(['delete',p.id]) }
+    }
+    const injector={get(token) {
+        if(token===SettingsTabProvider)return [{id:'profiles',getComponentType:()=>ProfilesTab}]
+        return {resolveComponentFactory:Type=>({create:()=>({instance:new Type(),destroy:()=>calls.push(['destroy'])})})}
+    }}
+    const config={store:{profileBlacklist:['hidden']},async save(){calls.push(['save'])}}
+    const app={openNewTab:params=>opened.push(params.inputs.profile)}
+    const platform={response:1,async showMessageBox(options){assert.equal(options.cancelId,1);return {response:this.response}}}
+    return {adapter:new Adapter(profiles,config,app,platform,injector),calls,records,opened,platform,Hosts}
+}
+
+test('remote hosts group Tabby SSH logins by address and use native profile dialogs',async()=>{
+    const {adapter,calls,records}=sshProfileFixture(),original=structuredClone(records)
+    const hosts=await adapter.hosts(),[server,gateway]=hosts
+    assert.deepEqual(Array.from(hosts,h=>h.host),['server','gateway'])
+    assert.deepEqual(Array.from(server.logins,p=>[p.user,p.port,p.readOnly]),[['default',22,false],['ops',2222,false],['external',22,true]])
+    assert.doesNotMatch(JSON.stringify(hosts),/never-display/)
+    await adapter.add()
+    await adapter.add(gateway)
+    await adapter.manage(server.logins[0],'editProfile')
+    await adapter.removeHost(gateway)
+    await assert.rejects(adapter.manage(server.logins[2],'deleteProfile'))
+    assert.deepEqual(calls.map(([action])=>action),['new','destroy','new','destroy','edit','destroy','delete','destroy'])
+    assert.equal(calls[0][1].id,'template')
+    assert.deepEqual({...calls[2][1].options},{host:'gateway',port:2022,user:'root'})
+    assert.equal(calls[4][1],'dev')
+    assert.equal(calls[6][1],'jump')
+    assert.deepEqual(records,original)
+})
+
+test('host removal honors cancellation and deletes only the listed editable SSH accounts',async()=>{
+    const {adapter,calls,platform,records}=sshProfileFixture(),[server]=await adapter.hosts()
+    await adapter.removeHost(server)
+    assert.deepEqual(calls,[])
+    platform.response=0
+    await adapter.removeHost(server)
+    assert.deepEqual(calls,[['bulk',['dev','ops']],['save']])
+    records[1].options.host='other'
+    await assert.rejects(adapter.removeHost(server))
+    assert.equal(calls.length,2)
+})
+
+test('remote hosts open the exact SSH profile and apply a directory only to the new tab',async()=>{
+    const {adapter,records,opened}=sshProfileFixture(),original=structuredClone(records)
+    const [server]=await adapter.hosts(),[dev,ops]=server.logins
+    await adapter.connect(ops)
+    assert.deepEqual(opened[0],records[2])
+    await adapter.connect(dev,'/home/my project')
+    assert.equal(opened[1].id,'dev')
+    assert.equal(opened[1].options.jumpHost,'jump')
+    assert.equal(opened[1].options.arwWorkspace.root,'/home/my project')
+    assert.deepEqual(Array.from(opened[1].options.scripts,s=>s.send),[" cd -- '/home/my project'",'echo ready'])
+    assert.deepEqual(records,original)
+    records[1].options.host='other'
+    await assert.rejects(adapter.connect(dev))
+    assert.equal(opened.length,2)
+})
+
+test('remote hosts keep the last ten directories per login and ignore late refreshes',async()=>{
+    const {adapter,records,Hosts}=sshProfileFixture()
+    const [group]=await adapter.hosts(),[dev,ops]=group.logins
+    const registry={current:{value:null},connectedSshTabs:[]}
+    const view=new Hosts(adapter,{},registry,{},{},{},{},{},{detectChanges(){}})
+    const profile={...records[1],options:{...records[1].options,user:dev.user,port:dev.port}}
+    for(let i=1;i<=12;i++)view.rememberDirectory(profile,'/project/'+i)
+    view.rememberDirectory(profile,'/project/9')
+    view.rememberDirectory(profile,'invalid')
+    assert.equal(view.recent(dev.key).length,10)
+    assert.equal(view.recent(dev.key)[0],'/project/9')
+    assert.equal(view.recent(dev.key).at(-1),'/project/3')
+    assert.equal(view.recent(ops.key).length,0)
+    view.forget(dev,'/project/9')
+    assert.equal(view.recent(dev.key)[0],'/project/12')
+    let finish
+    adapter.hosts=()=>new Promise(resolve=>{finish=resolve})
+    const pending=view.refresh()
+    adapter.hosts=async()=>[group]
+    await view.refresh()
+    finish([])
+    await pending
+    assert.equal(view.hosts[0],group)
+    view.ngOnDestroy()
+})
+
+test('remote hosts populate the SSH workspace after asynchronous authentication without refocusing',async()=>{
+    const {Subject}=await import('rxjs')
+    const terminal=new SSHTabComponent()
+    terminal.profile={type:'ssh',id:'ops',options:{host:'server',user:'ops',port:2222,arwWorkspace:{root:'/srv/site'}}}
+    terminal.sessionChanged$=new Subject()
+    terminal.focused$=new Subject()
+    const registry=new (load().WorkspaceRegistry)({activeTabChange$:new Subject()},{run:fn=>fn()})
+    registry.register(terminal)
+    assert.equal(registry.current.value.workspace,undefined)
+    terminal.sshSession={open:true,profile:terminal.profile,authUsername:'ops',willDestroy$:new Subject()}
+    terminal.session={destroyed$:new Subject()}
+    terminal.sessionChanged$.next(terminal.session)
+    assert.equal(registry.current.value.workspace.root,'/srv/site')
+    assert.equal(registry.connectedSshTabs[0],terminal)
+    terminal.session.destroyed$.next()
+    terminal.session=null
+    terminal.sessionChanged$.next(null)
+    assert.equal(registry.connectedSshTabs.length,0)
+    assert.equal(registry.current.value.workspace,undefined)
+    registry.unregister(terminal)
+    assert.equal(terminal.sessionChanged$.observed,false)
+})
+
 test('AI settings save one shared shell and migrate the legacy AI shell selection',async()=>{
     const plugin=load(),savedShell={id:'local:fish',name:'Fish',command:'/usr/bin/fish',args:['-l'],env:{PATH:'/usr/bin'},shellType:'unix'}
     const config={store:{terminal:{profile:'local:default'},omw:{agent:{command:'codex',args:['--no-daemon'],shell:savedShell}}},save:async()=>{}}

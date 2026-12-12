@@ -7,7 +7,7 @@ const files=['platform-path','workspace-git','windows-cli','cli-lifecycle','user
 const suites=[
     ['--import','tsx','--test',...files.map(name=>`test/${name}.test.ts`)],
     ['--test','test/package.test.mjs','test/pdf-preview.test.mjs','test/ai-environment-settings.test.mjs'],
-    ['--test','--test-name-pattern=editor, preview and Diff|remote file recovery|file recovery acquires|restored remote files|an editor still loading|preview replacement|file tabs hide','test/plugin.test.mjs'],
+    ['--test','--test-name-pattern=remote hosts|host removal|editor, preview and Diff|remote file recovery|file recovery acquires|restored remote files|an editor still loading|preview replacement|file tabs hide','test/plugin.test.mjs'],
 ]
 for(const args of suites){
     const result=spawnSync(process.execPath,args,{cwd,stdio:'inherit'})

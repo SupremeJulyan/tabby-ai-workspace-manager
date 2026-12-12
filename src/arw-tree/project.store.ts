@@ -43,6 +43,16 @@ export class ProjectStore {
     readonly changed = new Subject<void>()
     private states = new Map<string,ProjectForwardingState>()
     state(id:string):ProjectForwardingState {return this.states.get(id)??{phase:'saved',logs:[]}}
+    sessionPhase(remote:SSHSession):ProjectForwardingState['phase'] {
+        let phase:ProjectForwardingState['phase']='saved'
+        for(const [id,entry] of this.forwards){
+            if(entry.remote!==remote)continue
+            const current=this.state(id).phase
+            if(current==='error')return current
+            if(current==='forwarding'||phase==='saved')phase=current
+        }
+        return phase
+    }
     private setState(id:string,phase:ProjectForwardingState['phase'],operation?:string,error?:unknown):void {
         const previous=this.state(id)
         let logs=[...previous.logs]

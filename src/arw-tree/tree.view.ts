@@ -1,6 +1,7 @@
 import { scaleTypography } from './fonts'
 
 export const TREE_TEMPLATE = `
+<arw-remote-hosts></arw-remote-hosts>
 <header class="sidebar-header">
   <button class="brand" (click)="toggleProjects()" [attr.aria-expanded]="projectsExpanded" aria-controls="arw-saved-workspaces" [title]="'展开或收起工作区列表' | arwTranslate"><i class="brand-chevron fas" [class.fa-chevron-down]="projectsExpanded" [class.fa-chevron-right]="!projectsExpanded"></i><span class="brand-mark"><svg class="workspace-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></svg></span><span class="brand-title">{{isRemote ? 'AI Remote Workspace' : 'AI Local Workspace'}}</span></button>
   <div class="header-tools">

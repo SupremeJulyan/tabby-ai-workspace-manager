@@ -44,6 +44,10 @@ function configuredRoot(terminal:BaseTerminalTabComponent<any>):string|undefined
 @Injectable()
 export class WorkspaceRegistry {
     readonly current = new BehaviorSubject<WorkspaceSelection|null>(null)
+    readonly sshSessionsChanged = new Subject<void>()
+    get connectedSshTabs () {
+        return [...this.entries.keys()].filter(isSshTab).filter(tab => tab.sshSession?.open && tab.session)
+    }
     readonly selectionChanged = new Subject<{terminal:BaseTerminalTabComponent<any>;selection:WorkspaceSelection}>()
     private entries = new Map<BaseTerminalTabComponent<any>, RecordEntry>()
     private pinnedSelections = new WeakMap<BaseTerminalTabComponent<any>, WorkspaceSelection>()
@@ -266,6 +270,7 @@ export class WorkspaceRegistry {
             // Force inspect() to create a fresh Workspace and transport for the new connection.
             entry.session = undefined
             const session = terminal.session
+            if (isSshTab(terminal)) this.sshSessionsChanged.next()
             if (session) {
                 sessionSubscriptions.push(session.destroyed$.subscribe(() => {
                     if (entry.pinned) return
@@ -282,6 +287,14 @@ export class WorkspaceRegistry {
             this.activate(terminal)
             if(switched || !entry.selection.workspace)void inspect()
         }))
+        // SSH authenticates after the terminal decorator attaches. Pick up the
+        // new shell immediately, including on reconnect without a focus change.
+        if (isSshTab(terminal) && terminal.sessionChanged$) {
+            entry.subscriptions.push(terminal.sessionChanged$.subscribe(session => {
+                if (session) watch()
+                else this.sshSessionsChanged.next()
+            }))
+        }
         entry.subscriptions.push(new Subscription(() => sessionSubscriptions.forEach(subscription => subscription.unsubscribe())))
         watch()
         if (terminal.hasFocus || !this.current.value) this.activate(terminal)
@@ -290,6 +303,7 @@ export class WorkspaceRegistry {
         const entry = this.entries.get(terminal)
         entry?.subscriptions.forEach(subscription => subscription.unsubscribe())
         this.entries.delete(terminal)
+        if (isSshTab(terminal)) this.sshSessionsChanged.next()
         this.restoreBindings()
         if (this.current.value?.terminal === terminal) {
             const tab = this.app.activeTab ?? this.topTab(terminal)

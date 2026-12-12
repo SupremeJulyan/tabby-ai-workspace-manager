@@ -1,0 +1,139 @@
+import { ComponentFactoryResolver, Injectable, Injector } from '@angular/core'
+import { AppService, ConfigService, PlatformService, ProfilesService, type PartialProfile, type Profile } from 'tabby-core'
+import { SettingsTabComponent, SettingsTabProvider } from 'tabby-settings'
+import type { ProfilesSettingsTabComponent } from 'tabby-settings/typings/components/profilesSettingsTab.component'
+import type { SSHProfile } from 'tabby-ssh'
+import { t } from '../shared/i18n'
+import { restoredWorkspaceProfile } from '../shared/workspace-recovery'
+
+export interface RemoteLogin {
+    id: string
+    name: string
+    host: string
+    port: number
+    user: string
+    readOnly: boolean
+    key: string
+}
+
+export interface RemoteHost {
+    host: string
+    logins: RemoteLogin[]
+}
+
+export function loginKey (profile: PartialProfile<SSHProfile>): string {
+    const options = profile.options
+    return JSON.stringify([profile.id, options?.host, options?.port ?? 22, options?.user ?? ''])
+}
+
+/** Keep the sidebar model limited to display fields. Tabby owns the full profiles and credentials. */
+@Injectable()
+export class TabbySshProfiles {
+    constructor (private profiles: ProfilesService, private config: ConfigService,
+        private app: AppService, private platform: PlatformService, private injector: Injector) {}
+
+    private async list (): Promise<PartialProfile<SSHProfile>[]> {
+        const profiles = await this.profiles.getProfiles({ includeBuiltin: true, clone: true })
+        return profiles.filter(p => p.type === 'ssh' && (p.isTemplate || !this.config.store.profileBlacklist?.includes(p.id)))
+    }
+
+    async hosts (): Promise<RemoteHost[]> {
+        const groups = new Map<string, RemoteHost>()
+        for (const profile of await this.list()) {
+            if (profile.isTemplate || !profile.id) continue
+            const resolved = this.profiles.getConfigProxyForProfile<SSHProfile>(profile)
+            const { host, port, user } = resolved.options
+            if (!host) continue
+            const group: RemoteHost = groups.get(host) ?? { host, logins: [] }
+            group.logins.push({
+                id: profile.id, name: profile.name, host, port: port ?? 22, user: user ?? '',
+                readOnly: !!profile.isBuiltin, key: loginKey(resolved),
+            })
+            groups.set(host, group)
+        }
+        return [...groups.values()]
+    }
+
+    openSettings (): void {
+        this.app.openNewTabRaw({ type: SettingsTabComponent, inputs: { activeTab: 'profiles' } })
+    }
+
+    // Tabby exports its settings provider, but not its profile editor. Use the same
+    // actions as Profiles & connections so the SSH plugin handles auth and storage.
+    private async configure (action: 'newProfile'|'editProfile'|'deleteProfile', profile: PartialProfile<Profile>): Promise<void> {
+        const providers = this.injector.get<SettingsTabProvider[]>(SettingsTabProvider as any, [])
+        const type = providers.find(provider => provider.id === 'profiles')?.getComponentType()
+        if (!type || typeof type.prototype[action] !== 'function') {
+            this.openSettings()
+            throw new Error(t('请在 Tabby 的配置与连接页面管理 SSH 配置'))
+        }
+        const factory = this.injector.get(ComponentFactoryResolver).resolveComponentFactory<ProfilesSettingsTabComponent>(type)
+        const ref = factory.create(this.injector)
+        try {
+            await ref.instance[action](profile)
+        } finally {
+            ref.destroy()
+        }
+    }
+
+    async add (host?: RemoteHost): Promise<void> {
+        const template = (await this.list()).find(profile => profile.isTemplate)
+        if (!template) throw new Error(t('找不到 Tabby SSH 配置模板'))
+        if (host) {
+            const ports = new Set(host.logins.map(login => login.port))
+            template.options = { ...template.options, host: host.host, ...(ports.size === 1 ? { port: host.logins[0].port } : {}) }
+        }
+        await this.configure('newProfile', template)
+    }
+
+    private async resolve (login: RemoteLogin): Promise<PartialProfile<SSHProfile>> {
+        const profile = (await this.list()).find(p => !p.isTemplate && p.id === login.id)
+        if (!profile || loginKey(this.profiles.getConfigProxyForProfile<SSHProfile>(profile)) !== login.key) {
+            throw new Error(t('SSH 配置已变更，请刷新后重试'))
+        }
+        return profile
+    }
+
+    async manage (login: RemoteLogin, action: 'editProfile'|'deleteProfile'): Promise<void> {
+        const profile = await this.resolve(login)
+        if (profile.isBuiltin) throw new Error(t('导入的 SSH 配置为只读'))
+        await this.configure(action, profile)
+    }
+
+    async removeHost (host: RemoteHost): Promise<void> {
+        const editable = host.logins.filter(login => !login.readOnly)
+        if (!editable.length) return
+        if (editable.length === 1) return this.manage(editable[0], 'deleteProfile')
+        const choice = await this.platform.showMessageBox({
+            type: 'warning', message: t`删除以下 ${editable.length} 个 Tabby SSH 配置？`,
+            detail: [host.host, ...editable.map(login => login.name)].join('\n'),
+            buttons: [t('删除'), t('取消')], defaultId: 1, cancelId: 1,
+        })
+        if (choice.response !== 0) return
+        const keys = new Set(editable.map(login => login.key))
+        const current = (await this.hosts()).find(group => group.host === host.host)
+        const ids = new Set(current?.logins.filter(login => !login.readOnly && keys.has(login.key)).map(login => login.id))
+        if (ids.size !== keys.size) throw new Error(t('SSH 配置已变更，请刷新后重试'))
+        await this.profiles.bulkDeleteProfiles(profile => profile.type === 'ssh' && !profile.isBuiltin && !profile.isTemplate &&
+            !!profile.id && ids.has(profile.id))
+        await this.config.save()
+    }
+
+    async connect (login: RemoteLogin, directory?: string): Promise<void> {
+        const profile = await this.resolve(login)
+        if (directory === undefined) {
+            if (!await this.profiles.openNewTabForProfile(profile)) throw new Error(t('无法创建工作区终端'))
+            return
+        }
+        // Supply the directory before SSH starts, using the same quoting and
+        // login-script ordering as a restored workspace. Never save it to Tabby.
+        const { scripts } = this.profiles.getConfigProxyForProfile<SSHProfile>(profile).options
+        const arwWorkspace = { root: directory, mode: 'files' }
+        const prepared = restoredWorkspaceProfile({ ...profile, options: { ...profile.options, scripts, arwWorkspace } })
+        const params = await this.profiles.newTabParametersForProfile(prepared)
+        if (!params) throw new Error(t('无法创建工作区终端'))
+        const resolved = params.inputs?.profile ?? prepared
+        params.inputs = { ...params.inputs, profile: { ...resolved, options: { ...resolved.options, arwWorkspace } } }
+        this.app.openNewTab(params)
+    }
+}
