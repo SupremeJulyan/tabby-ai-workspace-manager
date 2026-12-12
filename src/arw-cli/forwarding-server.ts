@@ -243,7 +243,7 @@ export class ForwardingServer {
     const signal = this.controller.signal;
     switch (input.name) {
       case 'current_remote_file':
-        return {status:'error',code:'UNAVAILABLE',message:'ARW has no active editor-file context for CLI requests'};
+        return null;
       case 'remote_upload':
       case 'remote_download': {
         if (!this.backend.copy) throw new Error('SFTP copy is unavailable for this workspace');
@@ -284,7 +284,7 @@ export class ForwardingServer {
           };
           for (const key of requiredStrings[verb] ?? []) text(args[key], key);
           for (const [key, value] of Object.entries(args)) {
-            if (['recursive','overwrite','allowEmpty','fixedStrings','ignoreCase'].includes(key)) {
+            if (['recursive','force','overwrite','allowEmpty','fixedStrings','ignoreCase'].includes(key)) {
               if (typeof value !== 'boolean') throw new Error(`${key} must be boolean`);
             } else if (['offset','length','head','tail','startLine','lineCount','limit','maxBytes'].includes(key)) {
               integer(value, 0, 0, Number.MAX_SAFE_INTEGER);
@@ -319,6 +319,9 @@ export class ForwardingServer {
             }
           }
           if (verb === 'write' && !text(args.content, 'content').trim() && args.allowEmpty !== true) throw new Error('Blank writes require allowEmpty');
+          if (verb === 'create' || verb === 'create_file' || verb === 'create_dir') {
+            if (verb === 'create_file' || verb === 'create_dir') text(args.path, 'path');
+          }
           if (verb === 'create') {
             if (args.type !== 'file' && args.type !== 'directory') throw new Error('type must be file or directory');
             if (args.type === 'directory' && args.content !== undefined) throw new Error('Directories cannot have content');

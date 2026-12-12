@@ -25,7 +25,7 @@ async function main(): Promise<void> {
   const { values: parsedValues, positionals, tokens } = parseArgs({ args:process.argv.slice(2), allowPositionals: true, tokens:true, strict:true, options: {
     ...Object.fromEntries(stringOptions.map(key => [key, { type: 'string' as const }])),
     version: { type: 'boolean', short: 'V' }, compact: { type: 'boolean' }, raw: { type: 'boolean' }, verbose: { type: 'boolean' },
-    'allow-empty': {type:'boolean'}, append: {type:'boolean'}, overwrite: {type:'boolean'}, recursive: { type: 'boolean', short: 'r' }, help: { type: 'boolean', short: 'h' },
+    'allow-empty': {type:'boolean'}, append: {type:'boolean'}, overwrite: {type:'boolean'}, recursive: { type: 'boolean', short: 'r' }, force: { type: 'boolean', short: 'f' }, help: { type: 'boolean', short: 'h' },
   } });
   const seenOptions=new Set<string>();
   for(const token of tokens){
@@ -42,6 +42,7 @@ async function main(): Promise<void> {
   for(const key of Object.keys(values)) {
     if(!['id','config','compact','verbose'].includes(key)&&!cliOptions[verb].includes(key)) throw new Error(`Unsupported option for ${verb}: --${key}`);
   }
+  if(values.raw&&verb!=='exec')throw new Error('--raw is only valid for exec');
   if (values.append && values.overwrite) throw new Error('Choose --append or --overwrite');
   if (values.id==='') throw new Error('--id requires a nonempty ID');
   if (verb==='workspaces'&&values.id!==undefined) throw new Error('workspaces does not accept --id');
@@ -95,6 +96,7 @@ async function main(): Promise<void> {
   }
   if(values.file!==undefined)assign('command',await readFile(String(values.file),'utf8'));
   if(values.recursive)assign('recursive',true);
+  if(values.force)assign('force',true);
   if(verb==='write'&&(values.append||values.overwrite))assign('append',Boolean(values.append));
   if(typeof args.content==='string')assertArwTextSize(Buffer.byteLength(args.content));
   if(values['allow-empty']!==undefined)assign('allowEmpty',values['allow-empty']);
@@ -157,12 +159,15 @@ async function main(): Promise<void> {
     const response = await ipcFetch(config, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, arguments: {...arguments_, workspaceId: values.id} }), signal: AbortSignal.timeout(600_000) })
       .catch((error: unknown) => { throw new Error(describeNetworkError(error)); });
-    const envelope = await response.json() as { result?: Record<string, unknown>; error?: string };
-    if (!response.ok || !envelope.result) throw new Error(envelope.error ?? `CLI HTTP ${response.status}`);
+    const envelope = await response.json() as { result?: Record<string, unknown> | null; error?: string };
+    if (!response.ok || !Object.hasOwn(envelope, 'result')) throw new Error(envelope.error ?? `CLI HTTP ${response.status}`);
+    if (envelope.result === null) return null as unknown as Record<string, unknown>;
+    if (!envelope.result) throw new Error(envelope.error ?? `CLI HTTP ${response.status}`);
     if (envelope.result.status === 'error' || envelope.result.code) throw new Error(values.verbose ? JSON.stringify(envelope.result) : String(envelope.result.message ?? envelope.result.code));
     return envelope.result;
   };
   let result = ['upload','download'].includes(verb) ? await transfer(verb as 'upload'|'download', {...args,recursive:true,directoryDestination:true}, invoke) : await invoke(spec.tool, args);
+  if(verb==='current-file'&&result===null){console.log('null');return;}
   if (['find-name','find-text'].includes(verb) && Array.isArray(result.results) && !result.results.length && result.complete===true) result={...result,status:'no_matches'};
   if (verb === 'exec' && values.raw) {
     if (result.truncated || result.completionKnown === false) process.stderr.write(JSON.stringify({outputId: result.outputId, nextOffsets: result.nextOffsets, truncated: result.truncated, captureTruncated: result.captureTruncated, hasMore: result.hasMore, completionKnown: result.completionKnown}) + '\n');

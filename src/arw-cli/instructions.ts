@@ -51,7 +51,7 @@ Use positional arguments and options for common values (for example, arw read RE
 
 Read applicable remote project instructions, including AGENTS.md, before changes. Use known commands directly; consult arw COMMAND --help only for unfamiliar syntax or usage errors. Do not bypass POLICY_DENIED.
 
-Use dedicated arw file commands for project contents: list/read/find-text/find-name to inspect files, and write/edit/create/delete/move/chmod to change them. Reserve arw exec for shell tasks such as builds, tests, Git and process diagnostics. Never use exec for project file operations such as cat, grep, sed, tee, cp, mv, rm, touch, redirection, heredocs or scripts.
+Use dedicated arw file commands for project contents: list/read/find-text/find-name to inspect files, and write/edit/create_file/create_dir/delete/move/chmod to change them. Reserve arw exec for shell tasks such as builds, tests, Git and process diagnostics. Never use exec for project file operations such as cat, grep, sed, tee, cp, mv, rm, touch, redirection, heredocs or scripts.
 
 `;
 

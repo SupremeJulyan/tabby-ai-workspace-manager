@@ -97,7 +97,7 @@ arw upload ./local-file remote-directory
 arw download remote-file ./local-directory
 ```
 
-Use `--json JSON` or `--json-file FILE` for batch `list` and `read`, `find-text` filters, and `edit` replacements. `write PATH TEXT` replaces the file by default; use `--append` to append. `exec` returns JSON by default and `--raw` prints streams. For portable multiline commands, use a UTF-8 script file with `arw exec --file SCRIPT` (LF line endings are recommended) to avoid local shell quoting differences. In other terminals, select a target with `--id ID`. Run `arw COMMAND --help` for usage.
+Use `create_file PATH` and `create_dir PATH` to create files and directories, and `delete PATH --force` to skip the backup. Use `--json JSON` or `--json-file FILE` for batch `list` and `read`, `find-text` filters, and `edit` replacements. `write PATH TEXT` replaces the file by default; use `--append` to append. `exec` returns JSON by default and `--raw` prints streams. For portable multiline commands, use a UTF-8 script file with `arw exec --file SCRIPT` (LF line endings are recommended) to avoid local shell quoting differences. In other terminals, select a target with `--id ID`. Run `arw COMMAND --help` for usage.
 
 ## License
 

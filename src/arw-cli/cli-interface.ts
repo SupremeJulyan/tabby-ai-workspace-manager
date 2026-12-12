@@ -8,8 +8,10 @@ const syntax = {
   'find-name': 'GLOB [PATH]',
   edit: '[PATH] (--json JSON | --json-file FILE)',
   write: 'PATH TEXT [--allow-empty] [--append | --overwrite]',
+  create_file: 'PATH',
+  create_dir: 'PATH',
   create: 'PATH file|directory [--content TEXT]',
-  delete: 'PATH [-r | --recursive]',
+  delete: 'PATH [-r | --recursive] [-f | --force]',
   chmod: 'PATH MODE',
   move: 'SOURCE TARGET',
   upload: '[LOCAL_PATH] REMOTE_DIRECTORY',
@@ -25,7 +27,7 @@ export const cliOptions: Record<CliVerb, readonly string[]> = {
   read: ['offset','length','head','tail','start-line','line-count',...json],
   'find-text': ['query','path','mode',...json], 'find-name': ['name','path'],
   edit: ['path',...json], write: ['path','allow-empty','append','overwrite'],
-  create: ['path','type','content'], delete: ['path','recursive'], chmod: ['path','mode'],
+  create_file: [], create_dir: [], create: ['path','type','content'], delete: ['path','recursive','force'], chmod: ['path','mode'],
   move: ['source-path','target-path'], upload: [], download: [],
   output: ['output-id','stream','offset','length'], exec: ['file','raw'],
 };
@@ -36,6 +38,9 @@ const details: Partial<Record<CliVerb,string>> = {
   'find-name': 'Matches file basenames. Named options: --name GLOB --path PATH.',
   edit: 'Use {"edits":[{"oldText":"old","newText":"new"}]}. Each oldText must match exactly once.',
   write: 'Replaces the entire file by default. --append adds text without a newline. Put option-like text after --.',
+  create_file: 'Creates an empty file and any missing parent directories.',
+  create_dir: 'Creates a directory and any missing parent directories.',
+  delete: 'Use -f or --force to skip backup creation. Combine with -r to delete non-empty directories.',
   move: 'An existing target directory receives the source under its original name. The final destination must not exist.',
   output: 'Continue a retained stream with nextOffset without rerunning the command.',
   exec: 'Returns JSON by default. --raw prints captured stdout and stderr. Use a local script file for multiline commands.',
@@ -44,7 +49,7 @@ export const publicHelp = `Usage: arw COMMAND [arguments] [options]
 
 Workspace: workspaces, current-file
 Read:      list, read, find-text, find-name, output
-Write:     edit, write, create, delete, chmod, move, upload, download
+Write:     edit, write, create_file, create_dir, delete, chmod, move, upload, download
 Execute:   exec
 
 Run arw COMMAND --help for syntax. Options: --id ID, --config FILE, --compact, --verbose, --version.

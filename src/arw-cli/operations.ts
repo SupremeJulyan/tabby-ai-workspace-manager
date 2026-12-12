@@ -198,21 +198,27 @@ export async function fileOperation(backend: ForwardingBackend, name: string, ar
       const target = await resolveMutable(input, true);
       if (args.type === 'directory') {
         if (args.content !== undefined) throw new Error('Directories cannot have content');
-        await run(`mkdir -- ${shellQuote(target)}`);
+        await run(`mkdir -p -- ${shellQuote(posix.dirname(target))} && mkdir -- ${shellQuote(target)}`);
       } else if (args.type === 'file') {
         const content = text(args.content ?? '', 'content');
         assertArwTextSize(Buffer.byteLength(content));
+        await run(`mkdir -p -- ${shellQuote(posix.dirname(target))}`);
         await createFile(input, target, content);
       } else throw new Error('type must be file or directory');
       return { path: input, created: true };
     }
+    case 'remote_create_file':
+      return fileOperation(backend, 'remote_create', {...args,type:'file'}, signal);
+    case 'remote_create_dir':
+      return fileOperation(backend, 'remote_create', {...args,type:'directory'}, signal);
     case 'remote_delete': {
       if (args.recursive !== undefined && typeof args.recursive !== 'boolean') throw new Error('recursive must be boolean');
+      if (args.force !== undefined && typeof args.force !== 'boolean') throw new Error('force must be boolean');
       const resolved = await resolveMutable(path());
       const target = shellQuote(resolved);
-      const snapshotId = await snapshot([resolved]);
+      const snapshotId = args.force ? undefined : await snapshot([resolved]);
       await run(args.recursive ? `rm -r -- ${target}` : `if test -d ${target}; then rmdir -- ${target}; else rm -- ${target}; fi`);
-      return { deleted: true, path: path(), snapshotId };
+      return { deleted: true, path: path(), ...(snapshotId ? {snapshotId} : {}) };
     }
     case 'remote_chmod': {
       const mode = text(args.mode, 'mode');
