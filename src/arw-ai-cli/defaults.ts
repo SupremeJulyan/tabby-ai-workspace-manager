@@ -1,6 +1,7 @@
 import { basename } from 'node:path'
 
 export const CODEX_FULL_ACCESS_ARGUMENTS = [
+    '--no-daemon',
     '--sandbox', 'danger-full-access',
     '--ask-for-approval', 'on-request',
 ] as const
