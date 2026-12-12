@@ -73,7 +73,7 @@ export function isGeneratedCliGuidance(content:string):boolean {
     if(rootMatch){
         try{
             const remoteRoot=JSON.parse(rootMatch[1])
-            if(['win32','darwin','linux'].some(platform=>placeholderGuidance(remoteRoot,platform as NodeJS.Platform)===content))return true
+            if(['win32','darwin','linux'].some(platform=>[true,false].some(requirePath=>placeholderGuidance(remoteRoot,platform as NodeJS.Platform,requirePath)===content)))return true
         }catch{}
     }
     // Exact original templates from f2b267b^, including their trailing newline.
@@ -153,7 +153,7 @@ function previousWritePlaceholderGuidance(remoteRoot:string):string {
     )
 }
 
-export function placeholderGuidance(remoteRoot:string,platform:NodeJS.Platform=process.platform):string {
+export function placeholderGuidance(remoteRoot:string,platform:NodeJS.Platform=process.platform,requirePathCommand=true):string {
     const command=arwCommandName(platform)
     const guidance=previousWritePlaceholderGuidance(remoteRoot)
         .replace("printf '%s' 'git status --short' | arw exec", 'arw exec "git status --short"')
@@ -164,7 +164,8 @@ export function placeholderGuidance(remoteRoot:string,platform:NodeJS.Platform=p
         .replace('arw git-push --path subproject', 'arw git-push subproject')
         .replace("arw write notes.txt --content 'text'","arw write REMOTE_PATH --file LOCAL_COMPLETE_FILE")
         .replace('Use known commands directly.', 'For partial changes use arw edit with exact oldText/newText fields in the JSON object. arw write replaces the ENTIRE file; provide the complete literal content in its JSON content field. Never use sample values or placeholders to probe write on an existing project file. ARW saves a snapshot before writing. Blank writes require allowEmpty:true.\nUse known commands directly.')
-    return command==='arw'?guidance:guidance.replace(/\barw(?=\s)/g,command)
+    const invocation=requirePathCommand?`\nCLI invocation rules (mandatory): Invoke ${command} directly by its command name through PATH. Never construct, copy, discover or invoke an absolute installation path to the CLI, including Tabby plugin directories, dist/bin wrappers or dist/arw.cjs. Do not assign such a path to a shell variable, invoke it with PowerShell &, or run it through node. Do not inspect .awm/workspace.json to locate the executable; the binding is automatic. If ${command} cannot be resolved or fails to start, report the command and error and ask for PATH/installation repair; do not fall back to an absolute path.\n`:''
+    return (command==='arw'?guidance:guidance.replace(/\barw(?=\s)/g,command))+invocation
 }
 
 export function ensurePlaceholderGuidance(placeholder:string,remoteRoot:string,migrate=true):void {
