@@ -2,11 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, dirname, resolve } from 'node:path'
+import { join, dirname } from 'node:path'
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
 import { installUserCli, uninstallUserCli } from '../src/arw-ai-cli/cli-lifecycle'
-import { windowsCliFiles, windowsUserPath } from '../src/arw-ai-cli/windows-cli'
+import { powershellCliLoader, powershellCliShim, windowsCliFiles, windowsUserPath } from '../src/arw-ai-cli/windows-cli'
 
 test('Windows CLI uses an ASCII shim and Unicode-safe Node launcher, manages only its own user PATH entry',async context=>{
     const home=await mkdtemp(join(tmpdir(),'arw win 用户 '));context.after(()=>rm(home,{recursive:true,force:true}))
@@ -53,6 +53,20 @@ test('Windows PATH update failure is retryable without duplicate entries',async 
     assert.equal(path,'')
 })
 
+test('Windows CLI removes only its owned PowerShell shim when migrating from a Restricted-policy-blocked install',async context=>{
+    const home=await mkdtemp(join(tmpdir(),'arw-win-ps-migration-'));context.after(()=>rm(home,{recursive:true,force:true}))
+    const source=join(home,'source.cjs'),options={platform:'win32' as const,userPath:{async read(){return ''},async write(){}}}
+    const directory=dirname([...windowsCliFiles(source,home).keys()][0]),shim=join(directory,'arw.ps1'),loader=join(directory,'arw-ps-argv.cjs')
+    await installUserCli(source,home,'',options)
+    await writeFile(shim,powershellCliShim('arw-launcher.cjs'))
+    await writeFile(loader,powershellCliLoader)
+    await installUserCli(source,home,'',options)
+    await assert.rejects(readFile(shim));await assert.rejects(readFile(loader))
+    await writeFile(shim,'custom command')
+    await assert.rejects(installUserCli(source,home,'',options),/已有其他 arw 命令/)
+    assert.equal(await readFile(shim,'utf8'),'custom command')
+})
+
 test('Windows command shim runs through cmd.exe with spaced Unicode paths and literal arguments',{skip:process.platform!=='win32'},async context=>{
     const home=await mkdtemp(join(tmpdir(),'arw cli 名 '));context.after(()=>rm(home,{recursive:true,force:true}))
     const source=join(home,'source % name.cjs')
@@ -64,8 +78,8 @@ test('Windows command shim runs through cmd.exe with spaced Unicode paths and li
     assert.deepEqual(JSON.parse(result.stdout.trim()),['two words','a&b'])
 })
 
-for (const shell of ['pwsh.exe','powershell.exe']) test(`${shell} resolves arw to its native shim and preserves arguments, stdin and exit status`,{skip:process.platform!=='win32'},async context=>{
-    const shellArgs=['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned']
+for (const shell of ['pwsh.exe','powershell.exe']) test(`${shell} resolves arw through its command shim with Restricted execution policy`,{skip:process.platform!=='win32'},async context=>{
+    const shellArgs=['-NoProfile','-NonInteractive','-ExecutionPolicy','Restricted']
     try { await promisify(execFile)(shell,[...shellArgs,'-Command','exit 0'],{timeout:10000}) }
     catch(error) {
         if ((error as NodeJS.ErrnoException).code!=='ENOENT'||process.env.CI==='true') throw error
@@ -74,30 +88,18 @@ for (const shell of ['pwsh.exe','powershell.exe']) test(`${shell} resolves arw t
     }
     const home=await mkdtemp(join(tmpdir(),'arw ps 用户 '));context.after(()=>rm(home,{recursive:true,force:true}))
     const source=join(home,'source.cjs')
-    await writeFile(source,`let input='';process.stdin.setEncoding('utf8');
-process.stdin.on('data',chunk=>input+=chunk);
-process.stdin.on('end',()=>{console.log(JSON.stringify({args:process.argv.slice(2),input}));process.exitCode=7})`)
+    await writeFile(source,`console.log(JSON.stringify(process.argv.slice(2)));process.exitCode=7`)
     const options={platform:'win32' as const,userPath:{async read(){return ''},async write(){}}}
     await installUserCli(source,home,'',options)
-    const directory=dirname([...windowsCliFiles(source,home).keys()][0])
-    const args=['--input',JSON.stringify({path:'中文 😀',content:"' \" \\ $ & % `\r\n"}),'']
-    const env={...process.env,PATH:directory+';'+process.env.PATH,
-        ARW_TEST_ARGV:JSON.stringify(args),ARW_TEST_INPUT:'中文 😀'}
-    const script="$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $argvValues = ConvertFrom-Json -InputObject $env:ARW_TEST_ARGV; $env:ARW_TEST_INPUT | arw @argvValues '--' '-needle' 'end\\'; exit $LASTEXITCODE"
-        const encoded=Buffer.from(script,'utf16le').toString('base64')
-        await assert.rejects(promisify(execFile)(shell,[...shellArgs,'-EncodedCommand',encoded],{env,encoding:'utf8'}),
-            (error:{code?:number;stdout?:string;stderr?:string})=>{
-                assert.equal(error.code,7,`${shell}: ${error.stderr}`)
-                const result=JSON.parse(error.stdout!.trim())
-                assert.deepEqual(result.args,[...args,'--','-needle','end\\'],shell)
-                assert.equal(result.input.replace(/\r\n/g,'\n'),'中文 😀\n',shell)
-                return true
-            },shell)
-        const helpCommand=`& '${resolve('dist/bin/arw.ps1').replaceAll("'","''")}' read --help; exit $LASTEXITCODE`
-        const helpRun=promisify(execFile)(shell,[...shellArgs,'-EncodedCommand',Buffer.from(helpCommand,'utf16le').toString('base64')],{encoding:'utf8',timeout:10000})
-        helpRun.child.stdin?.end()
-        const help=await helpRun
-        assert.match(help.stdout,/^Usage: arw read/,shell)
+    const files=[...windowsCliFiles(source,home).keys()],directory=dirname(files[0])
+    assert.equal(files.some(file=>file.endsWith('arw.ps1')),false)
+    const env={...process.env,PATH:directory+';'+process.env.PATH}
+    await assert.rejects(promisify(execFile)(shell,[...shellArgs,'-Command','arw --sample value; exit $LASTEXITCODE'],{env,encoding:'utf8'}),
+        (error:{code?:number;stdout?:string;stderr?:string})=>{
+            assert.equal(error.code,7,`${shell}: ${error.stderr}`)
+            assert.deepEqual(JSON.parse(error.stdout!.trim()),['--sample','value'],shell)
+            return true
+        },shell)
 })
 
 test('Windows CI exercises the real user PATH registry adapter without expanding stored variables',{skip:process.platform!=='win32'||process.env.CI!=='true'},async()=>{

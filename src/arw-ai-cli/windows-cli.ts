@@ -85,8 +85,6 @@ export function windowsCliFiles(source:string,home:string):Map<string,string>{
     return new Map([
         [join(bin,'arw.cmd'),'@echo off\r\n@rem tabby-ai-workspace-manager managed CLI\r\nsetlocal DisableDelayedExpansion\r\nnode "%~dp0arw-launcher.cjs" %*\r\n'],
         [join(bin,'arw-launcher.cjs'),`require(${JSON.stringify(source)});\n`],
-        [join(bin,'arw.ps1'),powershellCliShim('arw-launcher.cjs')],
-        [join(bin,'arw-ps-argv.cjs'),powershellCliLoader],
     ])
 }
 async function read(path:string):Promise<string|undefined>{
@@ -95,7 +93,21 @@ async function read(path:string):Promise<string|undefined>{
 export async function ensureWindowsCli(source:string,home:string):Promise<void>{
     const files=windowsCliFiles(source,home)
     const directory=dirname([...files.keys()][0])
-    const upgrades=new Map<string,string>()
+    const obsolete=new Map<string,string>()
+    const oldPowerShellShim=join(directory,'arw.ps1'),oldPowerShellLoader=join(directory,'arw-ps-argv.cjs')
+    const previousPowerShellShim=await read(oldPowerShellShim)
+    if(previousPowerShellShim!==undefined){
+        if(previousPowerShellShim!==powershellCliShim('arw-launcher.cjs')
+            &&createHash('sha256').update(previousPowerShellShim).digest('hex')!==legacyPowerShellShimHash){
+            throw new Error(t`已有其他 arw 命令，未覆盖：${oldPowerShellShim}`)
+        }
+        obsolete.set(oldPowerShellShim,previousPowerShellShim)
+    }
+    const previousPowerShellLoader=await read(oldPowerShellLoader)
+    if(previousPowerShellLoader!==undefined){
+        if(previousPowerShellLoader!==powershellCliLoader)throw new Error(t`已有其他 arw 命令，未覆盖：${oldPowerShellLoader}`)
+        obsolete.set(oldPowerShellLoader,previousPowerShellLoader)
+    }
     for(const name of ['arw.exe','arw.bat']){
         const path=join(directory,name)
         if(await lstat(path).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error})){
@@ -105,21 +117,16 @@ export async function ensureWindowsCli(source:string,home:string):Promise<void>{
     for(const [path,content] of files){
         const previous=await read(path)
         if(previous===undefined||previous===content)continue
-        if(path===join(directory,'arw.ps1')&&createHash('sha256').update(previous).digest('hex')===legacyPowerShellShimHash){
-            upgrades.set(path,previous)
-            continue
-        }
         throw new Error(t`已有其他 arw 命令，未覆盖：${path}`)
     }
     for(const [path,content] of files){
         await mkdir(dirname(path),{recursive:true})
-        if(upgrades.has(path))continue
         try{await writeFile(path,content,{flag:'wx'})}
         catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST'||await read(path)!==content)throw error}
     }
-    for(const [path,previous] of upgrades){
+    for(const [path,previous] of obsolete){
         if(await read(path)!==previous)throw new Error(t`已有其他 arw 命令，未覆盖：${path}`)
-        await writeFile(path,files.get(path)!)
+        await rm(path)
     }
 }
 function pathKey(value:string):string{return win32.normalize(value.trim().replace(/^"|"$/g,'')).replace(/[\\/]+$/,'').toLowerCase()}
@@ -136,11 +143,18 @@ export async function uninstallWindowsCli(source:string,home:string,store:UserPa
     const files=windowsCliFiles(source,home)
     for(const [path,content] of files)if(await read(path)!==content)return
     const directory=dirname([...files.keys()][0]),marker=join(directory,'path-owned.json'),saved=await read(marker)
+    const oldShim=join(directory,'arw.ps1'),oldLoader=join(directory,'arw-ps-argv.cjs')
+    const oldShimContent=await read(oldShim),oldLoaderContent=await read(oldLoader)
+    if(oldShimContent!==undefined&&oldShimContent!==powershellCliShim('arw-launcher.cjs')
+        &&createHash('sha256').update(oldShimContent).digest('hex')!==legacyPowerShellShimHash)return
+    if(oldLoaderContent!==undefined&&oldLoaderContent!==powershellCliLoader)return
     const owned=saved?JSON.parse(saved):undefined
     if(owned?.source===source&&owned.added===true){
         const previous=await store.read(),next=previous.split(';').filter(entry=>pathKey(entry)!==pathKey(directory)).join(';')
         if(previous!==next)await store.write(next)
     }
     for(const path of files.keys())await rm(path,{force:true})
+    if(oldShimContent!==undefined)await rm(oldShim,{force:true})
+    if(oldLoaderContent!==undefined)await rm(oldLoader,{force:true})
     await rm(marker,{force:true})
 }
