@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { arwCommandName } from './command-name'
 
 // Historical templates are retained only to identify plugin-owned files for cleanup.
 const boundCliGuidance = `# ARW remote workspace
@@ -68,6 +69,13 @@ const previousExplicitTerminalCliGuidance=terminalCliGuidance.replace("Use the a
 
 export function isGeneratedCliGuidance(content:string):boolean {
     if([cliGuidance,terminalCliGuidance,previousTerminalCliGuidance,previousExplicitTerminalCliGuidance,boundCliGuidance,boundTerminalCliGuidance,legacyCliGuidance(false),legacyCliGuidance(true)].includes(content))return true
+    const rootMatch=/^Remote project root: ("(?:[^"\\]|\\.)*")\./m.exec(content)
+    if(rootMatch){
+        try{
+            const remoteRoot=JSON.parse(rootMatch[1])
+            if(['win32','darwin','linux'].some(platform=>placeholderGuidance(remoteRoot,platform as NodeJS.Platform)===content))return true
+        }catch{}
+    }
     // Exact original templates from f2b267b^, including their trailing newline.
     return ['2f54fe7663982bb6db613e1ff56dafba4f910613a07d52a411dcd45576c28795',
         '0b82b1f8025aa064934fc27dc24092da8eb5c68bdf66e7af0670f11d54112bf1']
@@ -145,8 +153,9 @@ function previousWritePlaceholderGuidance(remoteRoot:string):string {
     )
 }
 
-export function placeholderGuidance(remoteRoot:string):string {
-    return previousWritePlaceholderGuidance(remoteRoot)
+export function placeholderGuidance(remoteRoot:string,platform:NodeJS.Platform=process.platform):string {
+    const command=arwCommandName(platform)
+    const guidance=previousWritePlaceholderGuidance(remoteRoot)
         .replace("printf '%s' 'git status --short' | arw exec", 'arw exec "git status --short"')
         .replace("printf '%s' 'npm test' | arw exec", 'arw exec "npm test"')
         .replace("arw exec -- 'git status --short'", 'arw exec "git status --short"')
@@ -155,6 +164,7 @@ export function placeholderGuidance(remoteRoot:string):string {
         .replace('arw git-push --path subproject', 'arw git-push subproject')
         .replace("arw write notes.txt --content 'text'","arw write REMOTE_PATH --file LOCAL_COMPLETE_FILE")
         .replace('Use known commands directly.', 'For partial changes use arw edit with exact oldText/newText fields in the JSON object. arw write replaces the ENTIRE file; provide the complete literal content in its JSON content field. Never use sample values or placeholders to probe write on an existing project file. ARW saves a snapshot before writing. Blank writes require allowEmpty:true.\nUse known commands directly.')
+    return command==='arw'?guidance:guidance.replace(/\barw(?=\s)/g,command)
 }
 
 export function ensurePlaceholderGuidance(placeholder:string,remoteRoot:string,migrate=true):void {

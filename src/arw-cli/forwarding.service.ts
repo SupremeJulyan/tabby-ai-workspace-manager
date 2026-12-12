@@ -4,6 +4,7 @@ import { activityScope } from './agent-activity'
 import { isTerminalCommandMode, runTerminalCommand } from '../shared/terminal-command'
 import { t } from '../shared/i18n'
 import { registerActiveWorkspace, workspaceCatalogPath } from './workspace-catalog'
+import { arwCommandName } from './command-name'
 import { sftpCopy } from '../adapters/sftp-copy'
 import { RemotePathGuard } from '../security/remote-path'
 import { Injectable } from '@angular/core'
@@ -101,7 +102,7 @@ export class ForwardingService {
     copy (tab: SSHTabComponent, root: string): void {
         const entry = this.state(tab, root)
         if (!entry) return
-        this.platform.setClipboard({text:'arw workspaces'})
+        this.platform.setClipboard({text:`${arwCommandName()} workspaces`})
         this.notifications.info(t('ARW：CLI 命令已复制，可供本地 Agent 使用'))
     }
 

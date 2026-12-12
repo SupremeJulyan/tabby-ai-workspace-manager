@@ -24,7 +24,7 @@
 
 安装后可使用 `arw` 命令。Windows 使用 WSL AI 终端时，Windows Node.js 需在 PATH 中可用。
 
-PowerShell 使用安装包中的 `arw.ps1` 保留 JSON 参数的引号，例如 `arw list --json '[{"path":"."}]'`。如果 PowerShell 执行策略禁止脚本，可以改用 CMD 中的 `arw.cmd`，或直接用 Node.js 运行安装目录中的 `dist/arw.cjs`。
+Windows PowerShell 使用 `arw.cmd`；macOS 和 Linux 使用 `arw`。例如：`arw.cmd list --json '[{"path":"."}]'`。参数以连字符开头时，在 PowerShell 中引用分隔符，例如 `arw.cmd write file.txt '--' '-text'`。
 如果位置参数以连字符开头，在 PowerShell 中将分隔符写为 `'--'`，例如 `arw write file.txt '--' '-text'`。
 
 ## 快速开始

@@ -100,6 +100,6 @@ export async function ensureAgentCwdPlaceholder (
     removeLegacyAgentMetadata(localPath,root)
     if(binding)writeWorkspaceBinding(localPath,{...binding,targetOnly:!terminalOnly},!terminalOnly)
     applyPlaceholderPatches(storageRoot,localPath,root)
-    ensurePlaceholderGuidance(localPath,root,false)
+    ensurePlaceholderGuidance(localPath,root,true)
     return { localPath, created }
 }

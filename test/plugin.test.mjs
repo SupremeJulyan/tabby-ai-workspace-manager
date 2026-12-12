@@ -1645,7 +1645,7 @@ test('remote AI launch uses a persistent placeholder, private session config and
         const context=await readFile(profile.options.cwd+'/AGENTS.md','utf8')
         assert.ok(context.includes('/actual/project'))
         assert.match(context,/startup placeholder/)
-        assert.match(context,/arw read AGENTS.md/)
+        assert.match(context,new RegExp(`${process.platform==='win32'?'arw\\.cmd':'arw'} read AGENTS\\.md`))
         assert.doesNotMatch(context,/arw-cli skill/)
         await assert.rejects(access(profile.options.cwd+'/CLAUDE.md'))
         await writeFile(profile.options.cwd+'/AGENTS.md','legacy')
@@ -1736,7 +1736,7 @@ test('remote tree forwarding operates without the native SFTP panel and is revok
         await tree.toggleForwarding()
         assert.equal(tree.forwarded,true);assert.equal(references,1)
         config=forwarding.state(terminal,'/project').configPath
-        tree.copyCli();assert.equal(copied,'arw workspaces');assert.doesNotMatch(copied,/--config/)
+        tree.copyCli();assert.equal(copied,`${process.platform==='win32'?'arw.cmd':'arw'} workspaces`);assert.doesNotMatch(copied,/--config/)
         current.next({terminal:{},workspace:{...workspace,id:'next',kind:'local',root:'/next'},hint:''})
         for(let i=0;i<100&&references;i++)await new Promise(r=>setTimeout(r,10))
         for(let i=0;i<100&&references;i++)await new Promise(r=>setTimeout(r,10))

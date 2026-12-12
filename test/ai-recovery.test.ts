@@ -60,7 +60,7 @@ test('fresh AI launch stays fresh; persisted and legacy tabs resume with a worki
         const context=await readFile(join(localPath,'AGENTS.md'),'utf8')
         assert.match(context,/startup placeholder/)
         assert.ok(context.includes('/home/alice/project'))
-        assert.match(context,/arw read AGENTS.md/)
+        assert.match(context,new RegExp(`${process.platform==='win32'?'arw\\.cmd':'arw'} read AGENTS\\.md`))
         assert.doesNotMatch(context,/arw-cli skill/)
         const unrelated={profile:{type:'local',options:{command:'codex',args:[],env:{}}}}
         prepareAiRecovery(unrelated,storage,source)

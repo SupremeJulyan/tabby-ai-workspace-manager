@@ -147,6 +147,10 @@ test('launch and recovery preserve user instructions and restore missing minimal
             const {localPath}=await ensure()
             const path=join(localPath,'AGENTS.md')
             assert.equal(await readFile(path,'utf8'),placeholderGuidance('/project'))
+            const oldPlatform=placeholderGuidance('/project',process.platform==='win32'?'linux':'win32')
+            await writeFile(path,oldPlatform)
+            await ensure()
+            assert.equal(await readFile(path,'utf8'),placeholderGuidance('/project'),'generated guidance upgrades when the platform command changes')
             const recover=()=>prepareAiRecovery({profile:{type:'local',options:{command:'codex',args:[],cwd:localPath,env:{ARW_WORKSPACE_HOST:'fixture',ARW_WORKSPACE_USER:'alice',ARW_WORKSPACE_ID:terminalOnly?'terminal:first':'bound',ARW_WORKSPACE_ROOT:'/project',ARW_LOCAL_WORKSPACE_ROOT:localPath,ARW_AI_FRESH_START:'1'}}}} as any,storage,'/missing/arw.cjs')
             for(const content of ['custom instructions','']){
                 await writeFile(path,content)
@@ -200,19 +204,26 @@ test('placeholder guidance allows explicit cross-workspace access only within us
     assert.match(guidance,/unavailable, do not substitute another automatically/)
 })
 
+test('placeholder guidance uses arw.cmd on Windows and arw on POSIX',()=>{
+    const windows=placeholderGuidance('/project','win32')
+    const mac=placeholderGuidance('/project','darwin')
+    const linux=placeholderGuidance('/project','linux')
+    assert.match(windows,/arw\.cmd reads/)
+    assert.match(windows,/arw\.cmd read AGENTS\.md/)
+    assert.doesNotMatch(windows,/\barw\s/)
+    for(const guidance of [mac,linux]){
+        assert.match(guidance,/arw reads/)
+        assert.match(guidance,/arw read AGENTS\.md/)
+        assert.doesNotMatch(guidance,/arw\.cmd/)
+    }
+})
+
 test('cross-workspace guidance upgrades the previous generated placeholder and preserves user edits',async()=>{
     const storage=await mkdtemp(join(tmpdir(),'arw-cross-workspace-guidance-'))
     try{
         const ensure=()=>ensureAgentCwdPlaceholder('/project',storage,{host:'fixture',user:'alice'})
         const {localPath}=await ensure(),file=join(localPath,'AGENTS.md')
-        const previous=placeholderGuidance('/project')
-            .replace(/^For partial changes[^\n]+\n/m,'')
-            .replace('arw write REMOTE_PATH --file LOCAL_COMPLETE_FILE',"arw write notes.txt --content 'text'")
-            .replace(/^arw edit --input .*EXACT_OLD_TEXT.*$/m,'arw write notes.txt --file ./local-text.txt')
-            .replace(
-            /^Omit --id[^\n]+/m,
-            'Omit --id for this bound workspace. If unavailable, reconnect it in Tabby; never switch targets automatically. In an unbound terminal, ask the user to identify the target, list forwarded choices with arw workspaces, and use --id ID. An explicit --id also overrides the binding.'
-        )
+        const previous=placeholderGuidance('/project','linux')
         await writeFile(file,previous)
         const other=await ensureAgentCwdPlaceholder('/second',storage,{host:'fixture',user:'alice'})
         const otherGuidance=join(other.localPath,'AGENTS.md')
@@ -224,7 +235,7 @@ test('cross-workspace guidance upgrades the previous generated placeholder and p
         assert.equal((await readFile(join(storage,'version'),'utf8')).trim(),'0.2.4')
         await writeFile(file,previous)
         await ensure()
-        assert.equal(await readFile(file,'utf8'),previous)
+        assert.equal(await readFile(file,'utf8'),placeholderGuidance('/project'))
         const customized=previous+'\nUser customization\n'
         await rm(join(storage,'version'))
         await writeFile(file,customized);await ensure()

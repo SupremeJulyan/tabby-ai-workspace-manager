@@ -74,7 +74,7 @@ export function prepareAiRecovery(terminal:AgentTerminal,storageRoot:string,cliS
         // Migrate only identity saved on this verified terminal profile, not process.env.
         if(!binding&&workspaceId&&identity.host)writeWorkspaceBinding(cwd,{version:2,kind:'remote',workspaceId,remoteRoot,...identity,terminalOnly:terminalMode,catalogPath:join(dirname(storageRoot),'omw','workspaces.json')})
         applyPlaceholderPatches(storageRoot,cwd,remoteRoot)
-        ensurePlaceholderGuidance(cwd,remoteRoot,false)
+        ensurePlaceholderGuidance(cwd,remoteRoot,true)
     }
     const savedPath=Object.entries(env).find(([name])=>name.toLowerCase()==='path')?.[1]
     const executableCli=process.platform==='win32'?persistentCliSource(cliSource):cliSource

@@ -29,7 +29,6 @@ export const REMOTE_HOSTS_TEMPLATE = `
         <small *ngIf="host.logins.length > 1">{{host.logins.length}}</small>
       </button>
       <div class="actions">
-        <button class="tool" [disabled]="busy" (click)="add(host)" [title]="'添加主机登录配置' | arwTranslate" [attr.aria-label]="'添加主机登录配置' | arwTranslate"><i class="fas fa-plus"></i></button>
         <ng-container *ngIf="editable(host)">
           <button class="tool remove" [disabled]="busy" (click)="removeHost(host)" [title]="'删除此主机的自建配置' | arwTranslate" [attr.aria-label]="'删除此主机的自建配置' | arwTranslate"><i class="far fa-trash-alt"></i></button>
         </ng-container>
