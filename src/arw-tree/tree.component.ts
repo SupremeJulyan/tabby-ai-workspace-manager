@@ -731,6 +731,13 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         private profiles?:ProfilesService) {
         this.subscription = registry.current.subscribe(next => {
             const nextTab=this.browsingKey(next),tabChanged=nextTab!==this.activeTab
+            // SSH workspace terminals can briefly publish a selection without a
+            // remote binding while Tabby finishes authenticating the session.
+            // Keep the current tab's UI during that transient state; the next
+            // registry emission will provide the actual workspace.
+            if(this.selection?.workspace&&!next?.workspace
+                &&next?.terminal===this.selection.terminal
+                &&(next?.hint===t('正在连接 SSH…')||next?.hint===t('等待来源终端重新连接 SSH…')||next?.hint?.startsWith(t`等待连接远程工作区：`))){return}
             if(tabChanged||!next?.workspace)this.saveActiveState()
             if((tabChanged||!next?.workspace)&&this.selection?.workspace)this.stopForwarding()
             if (!next?.workspace) {
@@ -747,6 +754,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
                     const previous=this.browserWorkspace
                     this.browserWorkspace={...remoteWorkspace(next.remote,previous.root),id:previous.id}
                     this.error=''
+                    this.loadProjects(next.workspace)
                     this.disposeWorkspaceWatch();this.watchWorkspace()
                     if(this.mode==='files')void this.refreshFiles()
                     if(this.mode==='git')void this.gitStatus()
