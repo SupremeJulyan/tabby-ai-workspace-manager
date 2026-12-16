@@ -146,3 +146,26 @@ test('opening a file from a workspace subdirectory keeps the saved workspace AI 
     assert.ok(split.root.getAllTabs().includes(ai))
     assert.equal(rootWorkspace.root,'/project')
 })
+
+test('workspace switching hides the old terminal without waiting for theme transitions',async()=>{
+    const {Window}=await import('happy-dom')
+    const {selectWorkspaceTerminal}=await import('../src/shared/workspace-pane-visibility')
+    const window=new Window()
+    try{
+        const document=window.document
+        const panes=['one','two'].map(arwProjectWorkspaceId=>({
+            profile:{options:{arwProjectWorkspaceId}},hostView:{rootNodes:[document.body.appendChild(document.createElement('div'))]},
+        }))
+        const split:any={root:new Container(),getAllTabs(){return this.root.getAllTabs()},getFocusedTab:()=>null,maximize(){},layout(){}}
+        split.root.children=panes
+        const app:any={activeTab:split,emitTabsChanged(){}}
+        for(const active of [0,1,0]){
+            selectWorkspaceTerminal(split,panes[active])
+            tileWorkspacePanes(app)
+            const hidden=window.getComputedStyle(panes[1-active].hostView.rootNodes[0])
+            assert.equal(hidden.visibility,'hidden')
+            assert.equal(hidden.transition,'none')
+            assert.equal(panes[active].hostView.rootNodes[0].classList.contains('arw-hidden-main-terminal'),false)
+        }
+    }finally{await window.happyDOM.close()}
+})

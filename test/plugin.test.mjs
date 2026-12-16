@@ -3404,6 +3404,7 @@ test('workspace switching reuses dedicated terminals while directory loading is 
     const tree=Object.assign(Object.create(plugin.TreeComponent.prototype),{
         switchingWorkspace:false,projectSelectionRequest:0,activeTab:split,selection:{terminal:source},
         app:{tabs:[],activeTab:split,getParentTab:()=>split},
+        registry:{bindWorkspaceTerminal(){tree.activeProject='previous'}},
         profiles:{async newTabParametersForProfile(profile){return {inputs:{profile}}}},
         tabs:{create({inputs}){creations++;return inputs}},
         savedWorkspace:project=>({id:project.id,kind:'local',root:'/'+project.id}),render(){},
@@ -3914,4 +3915,28 @@ test('workspace SSH shell replaces inherited cd without editing the source profi
     assert.deepEqual(Array.from(terminal.profile.options.scripts,s=>s.send),['echo ready'," cd -- '/next folder'",'echo prompt'])
     assert.equal(source.profile.options.arwWorkspace.root,'/previous')
     assert.equal(source.profile.options.scripts[1].send,'cd /previous')
+})
+
+test('SSH authentication restarts the directory listing interrupted during workspace activation',async()=>{
+    const {BehaviorSubject,Subject}=await import('rxjs'),plugin=load()
+    const terminal=new SSHTabComponent()
+    terminal.profile={id:'fixture',type:'ssh',options:{host:'server',user:'alice'}}
+    const current=new BehaviorSubject(null)
+    const tree=new plugin.TreeComponent({current},{},{},{disable:async()=>{}},{},{},{})
+    tree.ensureGitScan=()=>{}
+    tree.watchWorkspace=()=>{}
+    let finish
+    const workspace={id:'two',kind:'remote',host:'server',root:'/two',list:()=>new Promise(resolve=>{finish=resolve})}
+    const remote={open:true,profile:terminal.profile,ssh:{},willDestroy$:new Subject(),
+        async openSFTP(){return {async readdir(path){assert.equal(path,'/two');return [{name:'two.txt',isDirectory:false}]}}}}
+    try{
+        current.next({terminal,workspace,hint:''})
+        assert.equal(tree.loading,true)
+        current.next({terminal,workspace,remote,hint:''})
+        await new Promise(resolve=>setImmediate(resolve))
+        finish([{name:'stale.txt',path:'stale.txt',directory:false}])
+        await new Promise(resolve=>setImmediate(resolve))
+        assert.equal(tree.nodes[0]?.name,'two.txt')
+        assert.equal(tree.loading,false)
+    }finally{tree.ngOnDestroy()}
 })

@@ -868,3 +868,26 @@ test('deleted remote files return a missing-path error instead of an overwrite c
         assert.equal(workspace.saveIssue!('file'),undefined)
     }
 })
+
+test('missing Tabby SFTP attributes are recovered for new saves and conflict checks', {skip:process.platform==='win32'},async t=>{
+    const root=await mkdtemp(join(tmpdir(),'arw-missing-sftp-attributes-'))
+    t.after(()=>rm(root,{recursive:true,force:true}))
+    const fixture=sessionFixture(root),sftp=sftpFixture(),original=sftp.stat.bind(sftp)
+    sftp.stat=async path=>({...await original(path),mode:0,modified:new Date(0)})
+    fixture.session.openSFTP=async()=>sftp
+    const workspace=remoteWorkspace(fixture.session as any,root)
+    const saved=await workspace.write('new.txt','alpha')
+    assert.equal(workspace.saveIssue?.('new.txt'),undefined)
+    assert.equal((await stat(join(root,'new.txt'))).mode&0o777,0o600)
+    const read=await workspace.read('new.txt')
+    assert.equal(read.content,'alpha')
+    assert.equal(read.hash,saved.hash)
+    await workspace.write('new.txt','bravo',read.hash)
+    await chmod(join(root,'new.txt'),0o640)
+    await workspace.write('new.txt','gamma')
+    assert.equal((await stat(join(root,'new.txt'))).mode&0o777,0o640)
+    const before=await workspace.read('new.txt')
+    await utimes(join(root,'new.txt'),new Date(),new Date(Date.now()+5000))
+    await assert.rejects(workspace.write('new.txt','delta',before.hash),{code:'FILE_CONFLICT'})
+    assert.equal(await readFile(join(root,'new.txt'),'utf8'),'gamma')
+})

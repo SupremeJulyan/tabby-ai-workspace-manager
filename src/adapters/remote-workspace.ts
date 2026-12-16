@@ -52,6 +52,22 @@ const finishForegroundWrite=(priority:WritePriority)=>{
 export function remoteWorkspace (session: SSHSession, root: string): Workspace {
     const transport = new TabbyRelayTransport(session, root)
     const guard = new RemotePathGuard(root, (command, signal) => transport.run(command, signal))
+    // Older Tabby SFTP adapters replace omitted attributes with zero. Recover
+    // metadata over the same SSH connection before using it for save validation.
+    const workspaceSftp=async()=>{
+        const sftp=await optionalSftp(session)
+        if(!sftp)return undefined
+        const wrapped=Object.create(sftp) as typeof sftp
+        wrapped.stat=async target=>{
+            const info=await sftp.stat(target)
+            if(info.mode!==0&&Number.isFinite(info.modified?.getTime())&&info.modified.getTime()!==0)return info
+            const result=await transport.run(`stat -c '%a %Y' -- ${shellQuote(target)}`,AbortSignal.timeout(15000))
+            const match=result.stdout.trim().match(/^([0-7]{1,6}) (-?\d+)$/)
+            if(result.exitCode!==0||!match)throw new Error(t('无法读取远端文件的修改时间或大小'))
+            return {...info,mode:parseInt(match[1],8),modified:new Date(Number(match[2])*1000)}
+        }
+        return wrapped
+    }
     const priority=writePriority(session)
     let confirmations=saveConfirmations.get(session)
     if(!confirmations){
@@ -76,7 +92,7 @@ export function remoteWorkspace (session: SSHSession, root: string): Workspace {
     const read = async (input: string,signal?:AbortSignal,hashContents=false) => {
         signal?.throwIfAborted()
         if (!session.open) throw new Error(t('SSH 已断开'))
-        const sftp = await optionalSftp(session)
+        const sftp = await workspaceSftp()
         signal?.throwIfAborted()
         if (sftp) return readSftpText(sftp,posix.resolve(root,input),signal,undefined,hashContents)
         const target = await guard.resolveRead(input,signal)
@@ -88,7 +104,7 @@ export function remoteWorkspace (session: SSHSession, root: string): Workspace {
         name: leafName(root), titleName: leafName(root),
         label: `${session.authUsername ?? session.profile.options.user ?? ''}@${session.profile.options.host}:${root}`,
         async watchSnapshot(directories, changed, signal) {
-            const sftp = await optionalSftp(session)
+            const sftp = await workspaceSftp()
             const watched=new Map<string,string>()
             const snapshot=async(input:string)=>{
                 signal.throwIfAborted()
@@ -167,7 +183,7 @@ find . -mindepth 1 -maxdepth 1 \\( -type d -o -type f -o -type l \\) -printf '%y
         async list(input, signal) {
             signal?.throwIfAborted()
             if (!session.open) throw new Error(t('SSH 已断开'))
-            const sftp = await optionalSftp(session)
+            const sftp = await workspaceSftp()
             if(!sftp)return listShellDirectory(transport,await guard.resolveRead(input,signal??AbortSignal.timeout(30000)),input,signal)
             signal?.throwIfAborted()
             const files=await sftp.readdir(posix.resolve(root,input))
@@ -181,7 +197,7 @@ find . -mindepth 1 -maxdepth 1 \\( -type d -o -type f -o -type l \\) -printf '%y
         async verifySave(input){
             let file:Awaited<ReturnType<typeof read>>|undefined
             await saves.verify(saveKey(input),async signal=>{
-                const sftp=await optionalSftp(session)
+                const sftp=await workspaceSftp()
                 if(sftp){
                     const target=posix.resolve(root,input),before=await sftp.stat(target)
                     file=await readSftpText(sftp,target,signal,before)
@@ -209,7 +225,7 @@ find . -mindepth 1 -maxdepth 1 \\( -type d -o -type f -o -type l \\) -printf '%y
         async readBytes(input,maxBytes,signal){
             previewLimit(maxBytes);signal?.throwIfAborted()
             if(!session.open)throw new Error(t('SSH 已断开'))
-            const sftp=await optionalSftp(session)
+            const sftp=await workspaceSftp()
             if(!sftp)throw new Error(t('当前 SSH 会话不支持 SFTP 二进制预览'))
             const target=posix.resolve(root,input),info=await sftp.stat(target)
             if(info.isDirectory)throw new Error(t('只能预览普通文件'))
@@ -282,7 +298,7 @@ find . -mindepth 1 -maxdepth 1 \\( -type d -o -type f -o -type l \\) -printf '%y
         try{
             check()
             await guard.resolve(input,true,signal)
-            const sftp=await optionalSftp(session)
+            const sftp=await workspaceSftp()
             check()
             // Large bursts can exhaust some servers' SFTP channel window. Stream larger CLI writes over SSH.
             const version=sftp&&bytes<=2*1024*1024
@@ -315,7 +331,7 @@ find . -mindepth 1 -maxdepth 1 \\( -type d -o -type f -o -type l \\) -printf '%y
                     if(!session.open||session.ssh!==connection)throw new Error(t('SSH 会话已断开或重连，请刷新目录'))
                 }
                 check()
-                const sftp=await optionalSftp(session)
+                const sftp=await workspaceSftp()
                 check()
                 const version=sftp
                     ?await saveSftpText(sftp,posix.resolve(root,input),content,expectedHash,signal,recordPermissions,started)

@@ -60,6 +60,7 @@ interface GitRepositoryView { workspace:Workspace; name:string; root:string; exp
     commitDetails?:Map<string,{expanded:boolean;loading:boolean;files:CommitFileDiff[]}>; branch:string; branches:GitBranch[]; commits:GitCommit[]; inspector:string; inspectorLoading:boolean; inspectorError:string; inspectorPending?:boolean; inspectorVersion?:number; relayCancel?:()=>void }
 interface GitScanCache {root:string;context:string;repositories:GitRepositoryView[];complete:boolean;notice:string}
 interface TabState {
+    directoryPending:boolean;
     gitScanCache:Map<string,GitScanCache>;
     catalog?:Workspace;
     browserWorkspace?:Workspace;
@@ -610,6 +611,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         return {
             gitScanCache:new Map(this.gitScanCache),
             catalog:this.selection?.workspace,browserWorkspace:this.browserWorkspace,nodes:this.nodes,
+            directoryPending:this.loading&&!this.nodes.length,
             relativePath:this.relativePath,activeProject:this.activeProject,filterText:this.filterText,
             directoryDraft:this.directoryDraft,directoryCandidates:[...this.directoryCandidates],directoryCandidateIndex:this.directoryCandidateIndex,
             directoryInputScroll:this.directoryInputScroll,directoryCaretAtEnd:this.directoryCaretAtEnd,directoryListings:new Map(this.directoryListings),
@@ -712,6 +714,8 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         this.restoreScroll(state.viewScroll);this.render()
         if(!this.browserWorkspace){void this.refresh(true);return}
         this.watchWorkspace()
+        // Restoring the tab invalidated the first read while SSH was authenticating.
+        if(state.directoryPending)void this.refreshFiles()
     }
     private projectContext (workspace: Workspace): Workspace {
         const remote = this.selection?.remote
@@ -925,7 +929,6 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             const split=terminal&&this.app.getParentTab(terminal)
             if(this.app.activeTab!==originalTab&&this.app.activeTab!==split)return
             this.mode='files'
-            this.activeProject=project.id
             if(terminal){
                 const remote=isSshTab(terminal)?(terminal.sshSession?.open?terminal.sshSession:undefined):this.selection?.remote
                 this.registry.bindWorkspaceTerminal?.(terminal,terminal,workspace,remote)
@@ -934,6 +937,8 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             const identity=fileWorkspaceToken(workspace)
             if(identity)activateWorkspacePanes(this.app,identity,split?terminal:undefined)
             else if(split)tileWorkspacePanes(this.app,split,true,terminal)
+            // Focusing a pane can synchronously restore the previous tab snapshot.
+            this.activeProject=project.id
             if(this.browserWorkspace?.id!==workspace.id)void this.showWorkspace(workspace)
         }catch(error){
             const message=redactSensitiveText(error instanceof Error?error.message:String(error))
