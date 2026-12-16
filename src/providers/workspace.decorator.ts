@@ -1,3 +1,5 @@
+import { WorkspaceSshConnections } from '../adapters/workspace-ssh'
+import { isSshTab } from '../adapters/ssh-compat'
 import { registerRemoteFileLimit } from '../arw-tree/remote-file-limit'
 import { prepareWorkspaceRecovery } from '../shared/workspace-recovery'
 import { logOperation } from '../services/operation-log'
@@ -24,15 +26,17 @@ export class WorkspaceTerminalDecorator extends TerminalDecorator {
     private closeButtons=new Map<BaseTerminalTabComponent<any>,()=>void>()
     private aiForwarding=new WeakMap<BaseTerminalTabComponent<any>,RestoredAiForwarding>()
     private aiForwardingAttached=new WeakSet<BaseTerminalTabComponent<any>>()
+    private sshConnections?:WorkspaceSshConnections
     private selectionSubscription:{unsubscribe():void}
     constructor (private registry: WorkspaceRegistry, private platform?:PlatformService, private notifications?:NotificationsService, private app?:AppService, private config?:ConfigService, private recovery?:TabRecoveryService, private projects?:ProjectStore) {
         super()
+        if(app)this.sshConnections=new WorkspaceSshConnections(app)
         this.selectionSubscription=registry.selectionChanged.subscribe(({terminal,selection})=>this.restoreAiForwarding(terminal,selection))
         if(app)this.unregisterRemoteFileLimit=registerRemoteFileLimit(app,()=>this.config?.store.omw?.remoteFileLimit)
         if(app)this.unregisterPaneProportions=registerPaneProportions(app,()=>this.config?.store.omw?.paneProportions)
         if(app?.tabsChanged$)this.automaticTiling=new AutomaticAiTiling(app,error=>logOperation('AI 终端自动平铺',{error:String(error)}))
     }
-    ngOnDestroy():void {this.selectionSubscription.unsubscribe();this.automaticTiling?.dispose();this.unregisterPaneProportions?.();this.unregisterRemoteFileLimit?.()}
+    ngOnDestroy():void {this.sshConnections?.dispose();this.selectionSubscription.unsubscribe();this.automaticTiling?.dispose();this.unregisterPaneProportions?.();this.unregisterRemoteFileLimit?.()}
     private releaseAiForwarding(terminal:BaseTerminalTabComponent<any>):void {
         this.aiForwarding.get(terminal)?.release()
         this.aiForwarding.delete(terminal)
@@ -71,7 +75,8 @@ export class WorkspaceTerminalDecorator extends TerminalDecorator {
         prepareWorkspaceRecovery(terminal,()=>{
             if(this.recovery&&this.app)void this.recovery.saveTabs(this.app.tabs).catch(error=>logOperation('保存工作区恢复快照',{error:String(error)}))
         })
+        if(isSshTab(terminal))this.sshConnections?.attach(terminal)
         this.registry.register(terminal)
     }
-    detach (terminal: BaseTerminalTabComponent<any>): void { this.releaseAiForwarding(terminal);setTerminalCommandMode(terminal,false);this.closeButtons.get(terminal)?.();this.closeButtons.delete(terminal);this.registry.unregister(terminal); super.detach(terminal) }
+    detach (terminal: BaseTerminalTabComponent<any>): void { if(isSshTab(terminal))this.sshConnections?.detach(terminal);this.releaseAiForwarding(terminal);setTerminalCommandMode(terminal,false);this.closeButtons.get(terminal)?.();this.closeButtons.delete(terminal);this.registry.unregister(terminal); super.detach(terminal) }
 }

@@ -3844,3 +3844,74 @@ test('switching to a dedicated SSH terminal keeps saved projects before and afte
         assert.equal(tree.activeProject,'b')
     }finally{tree.ngOnDestroy();registry.unregister(terminal)}
 })
+
+test('SSH workspace panes share one login, reopen lost shells together and respect manual disconnects',async()=>{
+    const {Subject}=await import('rxjs'),plugin=load(),panes=[]
+    const split={getAllTabs:()=>panes}
+    const app={tabs:[split],getParentTab:()=>split}
+    const decorator=new plugin.WorkspaceTerminalDecorator({register(){},unregister(){},selectionChanged:new Subject()},undefined,undefined,app)
+    let connections=0
+    function pane(id,user='alice'){
+        const tab=new SSHTabComponent()
+        tab.profile={type:'ssh',id:'fixture',options:{user,host:'server',reuseSession:false,arwProjectWorkspaceId:id}}
+        tab.setupOneSession=async function(_injector,profile){
+            connections++
+            await new Promise(resolve=>setImmediate(resolve))
+            return {open:true,profile,willDestroy$:new Subject()}
+        }
+        tab.reconnect=async function(){
+            this.sshSession=await this.setupOneSession({},this.profile)
+            this.session={open:true}
+        }
+        panes.push(tab)
+        decorator.attach(tab)
+        return tab
+    }
+    try{
+        const home=pane(),one=pane('one'),two=pane('two')
+        await Promise.all([home.reconnect(),one.reconnect(),two.reconnect()])
+        assert.equal(connections,1)
+        assert.equal(home.sshSession,two.sshSession)
+        assert.notEqual(one.session,two.session)
+        const original=home.sshSession
+        original.willDestroy$.next()
+        for(const tab of panes)tab.session=null
+        await two.reconnect()
+        assert.equal(connections,2)
+        assert.notEqual(home.sshSession,original)
+        assert.equal(home.sshSession,two.sshSession)
+        assert.equal(one.sshSession,two.sshSession)
+        assert.ok(panes.every(tab=>tab.session.open))
+        one.isDisconnectedByHand=true
+        home.sshSession.willDestroy$.next()
+        for(const tab of panes)tab.session=null
+        await Promise.all([home.reconnect(),two.reconnect(),two.reconnect()])
+        assert.equal(connections,3)
+        assert.equal(home.sshSession,two.sshSession)
+        assert.equal(one.session,null)
+        const other=pane('other','bob')
+        await other.reconnect()
+        assert.equal(connections,4)
+        assert.notEqual(home.sshSession,other.sshSession)
+        const jump=await two.setupOneSession({},{id:'jump',options:{host:'jump'}})
+        assert.notEqual(jump,home.sshSession)
+        assert.equal(connections,5)
+    }finally{decorator.ngOnDestroy()}
+})
+
+test('workspace SSH shell replaces inherited cd without editing the source profile',async()=>{
+    const plugin=load(),source=new SSHTabComponent()
+    const scripts=[{expect:'',send:'echo ready'},{expect:'',send:'cd /previous',arwRestoreDirectory:true},{expect:'prompt',send:'echo prompt'}]
+    source.profile={type:'ssh',id:'server',options:{host:'server',user:'ops',scripts,arwWorkspace:{root:'/previous'}}}
+    const split={getAllTabs:()=>[source],async add(){}}
+    const tree=Object.assign(Object.create(plugin.TreeComponent.prototype),{
+        selection:{terminal:source},app:{getParentTab:()=>split},
+        profiles:{async newTabParametersForProfile(profile){return {inputs:{profile}}}},
+        tabs:{create({inputs}){return inputs}},
+    })
+    const terminal=await tree.openWorkspaceTerminal({id:'next'},{root:'/next folder'})
+    assert.equal(terminal.profile.options.arwWorkspace.root,'/next folder')
+    assert.deepEqual(Array.from(terminal.profile.options.scripts,s=>s.send),['echo ready'," cd -- '/next folder'",'echo prompt'])
+    assert.equal(source.profile.options.arwWorkspace.root,'/previous')
+    assert.equal(source.profile.options.scripts[1].send,'cd /previous')
+})

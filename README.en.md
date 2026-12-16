@@ -40,6 +40,7 @@ For a positional argument starting with a hyphen, quote the separator in PowerSh
 - Manage, save, and switch between local, SSH, and WSL workspaces.
 - Remember each tab's browsing directory, expanded folders, and Git view.
 - Expand folders, complete paths, and locate the terminal's current directory. Selecting a saved workspace opens its dedicated terminal or switches back to its existing session.
+- Within a tab, workspaces using the same SSH profile share one connection. Each workspace opens its own shell and runs `cd` to enter its directory. After a connection loss, reconnecting one pane reopens the other affected shells. Manually disconnected panes stay disconnected. Processes and temporary variables from the previous shells are not restored.
 - Use native Linux paths in WSL workspaces, with the source terminal's distribution, user, and environment settings.
 - Resize the sidebar, with fonts and colors following Tabby settings.
 

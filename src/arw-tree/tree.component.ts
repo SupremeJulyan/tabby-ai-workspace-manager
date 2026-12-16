@@ -1,10 +1,9 @@
 import { terminalLocalWorkspace } from '../adapters/wsl-workspace'
 import { isMsysTerminal } from '../shared/msys-directory'
 import { isWslTerminal, resolveTerminalWorkspacePath, terminalWorkspaceDisplayPath } from '../shared/wsl-directory'
-import { terminalDirectoryCommand } from '../shared/terminal-directory-command'
 import { checkFileReadSize } from '../shared/file-size-policy'
 import { limitConcurrency } from '../shared/concurrency'
-import { rememberWorkspace, workspaceRecoveryState } from '../shared/workspace-recovery'
+import { rememberWorkspace, restoredWorkspaceProfile, workspaceRecoveryState } from '../shared/workspace-recovery'
 import { logOperation } from '../services/operation-log'
 import { setTerminalCommandMode } from '../shared/terminal-command'
 import { openFilePane } from './open-file-pane'
@@ -955,11 +954,9 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
 
         const options={...source.profile.options,arwProjectWorkspaceId:project.id}
         if(source.profile.type==='ssh'){
-            const send=terminalDirectoryCommand(source,workspace.root).replace(/\\/g,'\\\\')
-            const scripts=(options.scripts??[]).filter((script:{arwWorkspaceDirectory?:boolean})=>!script.arwWorkspaceDirectory)
-            const firstPrompt=scripts.findIndex((script:{expect?:string})=>script.expect)
-            scripts.splice(firstPrompt<0?scripts.length:firstPrompt,0,{expect:'',send,arwWorkspaceDirectory:true})
-            options.scripts=scripts
+            // Replace any inherited recovery directory before Tabby starts this shell.
+            options.arwWorkspace={root:workspace.root,mode:'files'}
+            options.scripts=restoredWorkspaceProfile({...source.profile,options}).options.scripts
         }else{
             options.cwd=workspace.root
             if(isWslTerminal(source))options.args=wslDirectoryArguments(options.args??[],workspace.root)
@@ -969,7 +966,8 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             const parameters=await this.profiles.newTabParametersForProfile(profile)
             if(!parameters)throw new Error(t('无法创建工作区终端'))
             const resolved=parameters.inputs?.profile??profile
-            parameters.inputs={...parameters.inputs,profile:{...resolved,options:{...resolved.options,arwProjectWorkspaceId:project.id}}}
+            parameters.inputs={...parameters.inputs,profile:{...resolved,options:{...resolved.options,arwProjectWorkspaceId:project.id,
+                ...(source.profile.type==='ssh'?{arwWorkspace:options.arwWorkspace,scripts:options.scripts}:{})}}}
             const terminal=this.tabs.create(parameters) as BaseTerminalTabComponent<any>
             try {
                 await split.add(terminal,source,'r')
