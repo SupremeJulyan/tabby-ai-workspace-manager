@@ -12,6 +12,13 @@ type Run = (command: string, signal?: AbortSignal) => Promise<{stdout: string; s
 
 export class RemotePathError extends Error {}
 
+export class CommandPathError extends Error {
+    constructor (readonly code:string, readonly path:string, readonly operation:string,
+        readonly hint:string, readonly retryable = false) {
+        super(`${code}: ${operation} ${JSON.stringify(path)}. Command not executed. ${hint}`)
+    }
+}
+
 export class RemotePathGuard {
     constructor (private root: string, private run: Run) {}
 
@@ -70,15 +77,34 @@ _arw_read_path=\${_arw_read_path%?}
     }
 
 
-    async resolve (input: string, write = false, signal?: AbortSignal): Promise<string> {
+    async resolve (input: string, write = false, signal?: AbortSignal, preflight = false): Promise<string> {
         signal?.throwIfAborted()
         if (!posix.isAbsolute(this.root) || /[\x00-\x1f\x7f]/.test(this.root + input)) throw new RemotePathError('Invalid remote path')
         const target = posix.resolve(this.root, input)
         if (!isRemotePathInsideRoot(this.root, target)) throw new RemotePathError('Path is outside workspaceRoot')
-        const check = write ? `test ! -L ${shellQuote(target)} && ` : ''
-        const result = await this.run(`${check}realpath -e -- ${shellQuote(this.root)} && realpath -${write ? 'm' : 'e'} -- ${shellQuote(target)}`, signal)
+        const check = write ? `test ! -L ${shellQuote(target)} || exit 73\n` : ''
+        const result = await this.run(`${check}LC_ALL=C realpath -e -- ${shellQuote(this.root)} && LC_ALL=C realpath -${write ? 'm' : 'e'} -- ${shellQuote(target)}`, signal)
         signal?.throwIfAborted()
-        if (result.exitCode !== 0) throw new RemotePathError('Cannot safely resolve remote path (requires realpath); symbolic-link writes are not allowed')
+        if (result.exitCode === 73) throw new RemotePathError('symbolic-link writes are not allowed')
+        if (result.exitCode !== 0) {
+            const rootFailed = !result.stdout || input === '.'
+            const path = rootFailed ? this.root : target
+            const operation = rootFailed ? 'workspace-root' : write ? 'write-target' : 'working-directory'
+            if (preflight) {
+                if (result.exitCode === 127)
+                    throw new CommandPathError('REALPATH_UNAVAILABLE', path, operation, 'Check realpath in the remote PATH.')
+                if (/Permission denied\s*$/.test(result.stderr))
+                    throw new CommandPathError('PERMISSION_DENIED', path, operation, 'Check directory access permissions.')
+                if (/No such file or directory\s*$/.test(result.stderr)) {
+                    if (!rootFailed && !write)
+                        throw new CommandPathError('WORKING_DIRECTORY_NOT_FOUND', path, operation,
+                            'Check the path. If an earlier step creates it, run that step separately, then retry only the remaining command.', true)
+                    throw new CommandPathError('PATH_NOT_FOUND', path, operation, 'Check the workspace root and target path.')
+                }
+                throw new CommandPathError('PATH_RESOLUTION_FAILED', path, operation, 'Check directory components, links and remote realpath support.')
+            }
+            throw new RemotePathError('Cannot resolve remote path. Check path existence, permissions and realpath support.')
+        }
         const lines = result.stdout.replace(/\n$/, '').split('\n')
         if (lines.length !== 2 || lines.some(line => !posix.isAbsolute(line) || /[\x00-\x1f\x7f]/.test(line))) throw new RemotePathError('Invalid remote realpath response')
         if (!isRemotePathInsideRoot(lines[0], lines[1])) throw new RemotePathError('Path escapes workspaceRoot through a symbolic link')

@@ -11,6 +11,7 @@ import { framedRequest } from './framed-request';
 import { commands } from './commands';
 import { cliOptions, isCliVerb, publicHelp, publicCommandHelp } from './cli-interface';
 import { readWorkspaceBinding } from './workspace-binding';
+import { failure, guideResult, RequestFailure } from './recovery';
 
 declare const ARW_CLI_VERSION: string;
 
@@ -113,6 +114,10 @@ async function main(): Promise<void> {
       if(typeof args.localPath==='string')args.localPath=resolve(args.localPath);
     }
     const {result,failed}=await framedRequest(framedConfig,process.cwd(),values.id as string|undefined,spec.tool,args);
+    // Keep opaque framed protocol replies intact for existing consumers.
+    if (failed && result?.code && !result.message && !result.hint)
+      console.error(JSON.stringify(failure(String(result.code), String(result.code))));
+    else guideResult(result);
     if (values.raw && result && result.status!=='error' && !result.code) {
       process.stdout.write(String(result.stdout ?? ''));
       process.stderr.write(String(result.stderr ?? ''));
@@ -163,7 +168,10 @@ async function main(): Promise<void> {
     if (!response.ok || !Object.hasOwn(envelope, 'result')) throw new Error(envelope.error ?? `CLI HTTP ${response.status}`);
     if (envelope.result === null) return null as unknown as Record<string, unknown>;
     if (!envelope.result) throw new Error(envelope.error ?? `CLI HTTP ${response.status}`);
-    if (envelope.result.status === 'error' || envelope.result.code) throw new Error(values.verbose ? JSON.stringify(envelope.result) : String(envelope.result.message ?? envelope.result.code));
+    if (envelope.result.status === 'error' || envelope.result.code) {
+      guideResult(envelope.result);
+      throw new RequestFailure(envelope.result);
+    }
     return envelope.result;
   };
   let result = ['upload','download'].includes(verb) ? await transfer(verb as 'upload'|'download', {...args,recursive:true,directoryDestination:true}, invoke) : await invoke(spec.tool, args);
@@ -174,10 +182,16 @@ async function main(): Promise<void> {
     process.stdout.write(String(result.stdout ?? '')); process.stderr.write(String(result.stderr ?? ''));
     process.exitCode=typeof result.exitCode==='number'&&result.exitCode>=0&&result.exitCode<=255?result.exitCode:1;
   } else {
+    guideResult(result);
     console.log(JSON.stringify(values.compact ? compact(result) : result));
     if (verb === 'exec') process.exitCode = typeof result.exitCode==='number'&&result.exitCode>=0&&result.exitCode<=255?result.exitCode:1;
     if (result.status === 'no_matches') process.exitCode = 1;
     if (Array.isArray(result.results) && result.results.some((entry: any) => entry.ok === false || entry.status === 'error')) process.exitCode = 1;
   }
 }
-main().catch(error => { console.error(`ARW: ${error instanceof Error ? error.message : String(error)}`); process.exitCode = 1; });
+main().catch(error => {
+  const result = error instanceof RequestFailure ? error.result
+    : failure(error instanceof Error ? error.message : String(error));
+  console.error(JSON.stringify(result));
+  process.exitCode = 1;
+});

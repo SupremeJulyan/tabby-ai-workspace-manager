@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os';
 import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { NAMED_PIPE_PREFIX, type IpcConnection } from './ipc-client';
 import { redactSensitiveText } from '../shared/redact';
+import { failure } from './recovery';
 import { assertCommandAllowed, CommandPolicyError } from '../security/command-policy';
 import { appendAudit, AuditEntry } from '../security/audit';
 import { workspaceCatalogPath } from './workspace-catalog';
-import { RemotePathError, RemotePathGuard } from '../security/remote-path';
+import { CommandPathError, RemotePathError, RemotePathGuard } from '../security/remote-path';
 import { commands } from './commands';
 import { fileOperation, integer, object, text, selectText } from './operations';
 import { agentActivity } from './agent-activity';
@@ -42,6 +43,18 @@ function outputCache(workspaceId:string):Map<string,Record<string,unknown>> {
   },10*60_000)
   entry.timer.unref?.()
   return entry.values
+}
+
+function requestError(error:unknown) {
+  if (!(error instanceof CommandPathError)) {
+    const denied = error instanceof CommandPolicyError || error instanceof RemotePathError;
+    const result = failure(policyErrorMessage(error), denied ? 'POLICY_DENIED' : undefined);
+    if (error instanceof CommandPolicyError) return {...result, phase:'preflight', commandExecuted:false};
+    return result;
+  }
+  return {status:'error', code:error.code, phase:'preflight', commandExecuted:false,
+    operation:error.operation, path:redactSensitiveText(error.path), retryable:error.retryable,
+    hint:error.hint, message:redactSensitiveText(error.message)};
 }
 
 function policyErrorMessage(error:unknown):string {
@@ -106,9 +119,7 @@ export class ForwardingServer {
         this.controller.signal.throwIfAborted();
         reply(200, { result });
       } catch (error) {
-        const policyDenied=error instanceof CommandPolicyError||error instanceof RemotePathError;
-        reply(200, { result: { status: 'error', code: error instanceof CommandPolicyError || error instanceof RemotePathError ? 'POLICY_DENIED' : 'REMOTE_TOOL_ERROR',
-          message: policyDenied?policyErrorMessage(error):redactSensitiveText(error instanceof Error ? error.message : String(error)) } });
+        reply(200, {result:requestError(error)});
       }
     });
     server.requestTimeout = 30_000;
@@ -192,7 +203,7 @@ export class ForwardingServer {
       agentActivity.finish(activityId, result, undefined, false, loadDiff, restore);
       return result;
     } catch (error) {
-      if(!(error instanceof CommandPolicyError)&&!(error instanceof RemotePathError))this.reportRequest(input.name,error);
+      if(!(error instanceof CommandPolicyError)&&!(error instanceof RemotePathError)&&!(error instanceof CommandPathError))this.reportRequest(input.name,error);
       agentActivity.finish(activityId, undefined, error, error instanceof CommandPolicyError || error instanceof RemotePathError);
       throw error;
     } finally {this.activeRequests--;}
@@ -354,7 +365,7 @@ export class ForwardingServer {
             results.push({index, ok, result});
             if (!ok) break;
           } catch (error) {
-            results.push({index, ok: false, result: {status: 'error', message: policyErrorMessage(error)}});
+            results.push({index, ok: false, result: requestError(error)});
             break;
           }
         }
@@ -395,7 +406,7 @@ export class ForwardingServer {
             if (count > item.budget) throw new Error(reading ? 'Read exceeded the requested byte budget' : 'Directory exceeded its entry limit');
             return {count,result:{...value,path:item.path,status:'ok'}};
           } catch (error) {
-            return {count:0,result:{path:item.path,status:'error',message:policyErrorMessage(error)}};
+            return {count:0,result:{...requestError(error),path:item.path}};
           }
         }));
         return {results:completed.map(item => item.result),[reading ? 'contentBytes' : 'returnedEntries']:completed.reduce((sum,item) => sum+item.count,0)};

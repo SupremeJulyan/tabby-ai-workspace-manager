@@ -277,9 +277,9 @@ find . -mindepth 1 -maxdepth 1 \\( -type d -o -type f -o -type l \\) -printf '%y
         retrySave:(input,content)=>write(input,content,undefined,true),
         run: (command, signal, options) => transport.run(command, signal, options),
         async validateCommand(command, signal) {
-            await guard.resolve('.', false, signal)
+            await guard.resolve('.', false, signal, true)
             for (const target of commandBoundaryTargets(command, root)) {
-                await guard.resolve(target.target, target.kind === 'write-target', signal)
+                await guard.resolve(target.target, target.kind === 'write-target', signal, true)
             }
         },
     }
