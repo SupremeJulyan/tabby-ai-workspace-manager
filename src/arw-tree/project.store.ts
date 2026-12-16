@@ -130,7 +130,6 @@ export class ProjectStore {
         if (workspace.kind==='remote' && !remote?.open) {
             const error=new Error(t('SSH 会话已断开'));this.setState(project.id,'error',t('启动转发'),error);throw error
         }
-        this.setState(project.id,'starting')
         const cliFiles=cliWorkspaceFiles(workspace)
         const entry:ProjectForwarding={remote,client:remote?.ssh,source,retained:false,ready:Promise.resolve(),server:new ForwardingServer({
             activityScope:remote&&source?activityScope(source):undefined,
@@ -151,6 +150,14 @@ export class ProjectStore {
             validateCommand:workspace.validateCommand?.bind(workspace),
         }, this.catalogFile ? join(dirname(this.catalogFile), 'audit.jsonl') : undefined)}
         this.forwards.set(project.id,entry)
+        this.setState(project.id,'starting')
+        const cancelled=()=>{
+            if(this.forwards.get(project.id)!==entry)return true
+            if((!remote||remote.open&&remote.ssh===entry.client)&&(transient||saved()))return false
+            this.forwards.delete(project.id)
+            this.setState(project.id,'saved')
+            return true
+        }
         entry.ready=(async()=>{
             try {
                 if (remote) {
@@ -161,8 +168,7 @@ export class ProjectStore {
                 entry.directory=await mkdtemp(join(tmpdir(),'arw-project-'))
                 const configPath=join(entry.directory,'connection.json')
                 await writeFile(configPath,JSON.stringify(entry.server.connection),{mode:0o600,flag:'wx'})
-                if (this.forwards.get(project.id)!==entry || (remote && !remote.open) || (!transient&&!saved())) {
-                    if (this.forwards.get(project.id)===entry) this.forwards.delete(project.id)
+                if(cancelled()){
                     await this.cleanup(entry);await this.syncCatalog();return
                 }
                 entry.configPath=configPath
@@ -172,9 +178,11 @@ export class ProjectStore {
                         port:remote?.profile.options.port??22,user:remote?.authUsername??remote?.profile.options.user,
                         status:'forwarded',configPath,
                     })
-                    if(this.forwards.get(project.id)!==entry||remote&&!remote.open){this.forwards.delete(project.id);await this.cleanup(entry);return}
                 }else await this.syncCatalog()
-                if(this.forwards.get(project.id)===entry)this.setState(project.id,'forwarding')
+                if(cancelled()){
+                    await this.cleanup(entry);await this.syncCatalog();return
+                }
+                this.setState(project.id,'forwarding')
             } catch (error) {
                 const active=this.forwards.get(project.id)===entry
                 if (active) {this.setState(project.id,'error',t('启动转发'),error);this.forwards.delete(project.id)}

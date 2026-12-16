@@ -280,7 +280,8 @@ export class WorkspaceRegistry {
                     this.restoreBindings()
                 }))
             }
-            void inspect()
+            if(entry.pinned)this.restoreBindings()
+            else void inspect()
         }
         entry.subscriptions.push(terminal.focused$.subscribe(() => {
             const switched=this.current.value?.terminal!==terminal

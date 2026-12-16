@@ -659,7 +659,8 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         if(!state){
             this.resetVisibleState()
             const saved=workspaceRecoveryState(selection.terminal)
-            if(saved&&selection.workspace){
+            if(saved&&selection.workspace&&(selection.workspace.kind==='local'||selection.remote)){
+                this.loadProjects(selection.workspace)
                 this.mode=saved.mode==='activity'&&!selection.remote?'files':saved.mode
                 const workspace=selection.remote?remoteWorkspace(selection.remote,saved.root):terminalLocalWorkspace(saved.root,this.source??undefined)
                 void this.showWorkspace(workspace,true)
@@ -715,6 +716,15 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     private projectContext (workspace: Workspace): Workspace {
         const remote = this.selection?.remote
+        // A dedicated SSH pane can be selected before its own session authenticates.
+        if(workspace.kind==='remote'&&workspace.identityKey&&!remote?.open){
+            try{
+                const identity=JSON.parse(workspace.identityKey)
+                if(Array.isArray(identity)&&identity.length===4&&identity[1]===workspace.host){
+                    return {...workspace,host:JSON.stringify(identity.slice(1))}
+                }
+            }catch{ /* Fall back to the session for legacy identities. */ }
+        }
         return remote ? { ...workspace, host: JSON.stringify([workspace.host, remote.profile.options.port ?? 22, remote.authUsername ?? remote.profile.options.user ?? '']) } : workspace
     }
     private savedWorkspace (project: ArwProject): Workspace|undefined {
@@ -764,7 +774,10 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             }
             if(!tabChanged&&this.browserWorkspace)this.saveActiveState()
             this.activeTab=nextTab;this.selection=next
-            if(nextTab)this.restoreTabState(nextTab,next)
+            if(nextTab){
+                this.restoreTabState(nextTab,next)
+                if(next.remote?.open&&!sameRemote)this.ensureGitScan()
+            }
             else {this.resetVisibleState();void this.refresh(true)}
         })
         this.subscription.add(this.projectStore?.changed?.subscribe(()=>this.render()))
@@ -915,7 +928,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             this.mode='files'
             this.activeProject=project.id
             if(terminal){
-                const remote=isSshTab(terminal)?terminal.sshSession??undefined:this.selection?.remote
+                const remote=isSshTab(terminal)?(terminal.sshSession?.open?terminal.sshSession:undefined):this.selection?.remote
                 this.registry.bindWorkspaceTerminal?.(terminal,terminal,workspace,remote)
             }
             if(split&&terminal)this.registry.selectWorkspaceTerminal?.(split,terminal)
@@ -1652,7 +1665,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             (this.directoryContains(entry.root,workspace.root,workspace.kind)||this.directoryContains(workspace.root,entry.root,workspace.kind)))this.gitScanCache.delete(key)
     }
     private ensureGitScan():void{
-        if(!this.browserWorkspace||this.gitLoading)return
+        if(!this.browserWorkspace||this.gitLoading||this.browserWorkspace.kind==='remote'&&!this.selection?.remote)return
         const scope=this.currentGitScope()
         if((this.gitNeedsScan||this.gitScope!==scope)&&!this.reuseGitScan()&&!this.automaticGitScans.has(scope)){
             this.automaticGitScans.add(scope)
@@ -1668,7 +1681,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     private async scanGit (background=false): Promise<void> {
         if(this.gitSetupBusy||this.gitLoading||this.repositories.some(repository=>repository.busy))return
         const selection=this.selection,key=this.browsingKey(selection),workspace=this.currentDirectoryWorkspace(),scope=this.currentGitScope(),version=this.version,request=++this.gitVersion
-        if(!workspace)return
+        if(!workspace||workspace.kind==='remote'&&!selection?.remote)return
         this.invalidateGitScanCache(workspace)
         this.gitAbort?.abort();const controller=new AbortController();this.gitAbort=controller
         const active=()=>version===this.version&&request===this.gitVersion&&!controller.signal.aborted&&scope===this.currentGitScope()&&this.browsingKey(this.selection)===key

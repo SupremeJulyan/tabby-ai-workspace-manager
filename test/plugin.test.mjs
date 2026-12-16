@@ -3813,3 +3813,34 @@ test('automatic Git discovery attempts each scope once, with manual retry availa
     await tree.gitStatus()
     assert.equal(scans,3,'manual refresh can retry discovery')
 })
+
+test('switching to a dedicated SSH terminal keeps saved projects before and after authentication',async()=>{
+    const {Subject}=await import('rxjs'),plugin=load(),terminal=new SSHTabComponent()
+    terminal.profile={type:'ssh',id:'ops',options:{host:'server',user:'ops',port:2222}}
+    terminal.focused$=new Subject()
+    terminal.sessionChanged$=new Subject()
+    const registry=new plugin.WorkspaceRegistry({activeTabChange$:new Subject()},{run:fn=>fn()})
+    const projects=[{id:'a',root:'/a'},{id:'b',root:'/b'}]
+    const store={list:context=>context.host===JSON.stringify(['server',2222,'ops'])?projects:[]}
+    const tree=new plugin.TreeComponent(registry,{},{},{disable:async()=>{}},{},{},{},store)
+    let scans=0
+    tree.gitStatus=async()=>{scans++}
+    tree.watchWorkspace=()=>{}
+    tree.refreshFiles=async()=>{}
+    try{
+        registry.register(terminal)
+        const workspace={id:'b',kind:'remote',host:'server',root:'/b',identityKey:JSON.stringify(['ops','server',2222,'ops']),async list(){return []}}
+        registry.bindWorkspaceTerminal(terminal,terminal,workspace)
+        await new Promise(resolve=>setImmediate(resolve))
+        assert.deepEqual(tree.projects.map(project=>project.id),['a','b'])
+        assert.equal(tree.activeProject,'b')
+        assert.equal(scans,0)
+        terminal.sshSession={open:true,profile:terminal.profile,authUsername:'ops',willDestroy$:new Subject()}
+        terminal.session={destroyed$:new Subject()}
+        terminal.sessionChanged$.next(terminal.session)
+        assert.equal(scans,1)
+        assert.equal(registry.current.value.remote,terminal.sshSession)
+        assert.deepEqual(tree.projects.map(project=>project.id),['a','b'])
+        assert.equal(tree.activeProject,'b')
+    }finally{tree.ngOnDestroy();registry.unregister(terminal)}
+})
