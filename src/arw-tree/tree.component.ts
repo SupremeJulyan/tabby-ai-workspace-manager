@@ -623,7 +623,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         }
     }
     private saveActiveState(captureScroll=true):void{
-        if(!this.activeTab)return
+        if(!this.activeTab||!this.selection?.workspace)return
         this.tabStates.set(this.activeTab,this.stateSnapshot(captureScroll))
         const terminal=this.selection?.terminal
         if(terminal&&this.browserWorkspace)rememberWorkspace(terminal,this.breadcrumb,this.mode)
@@ -699,7 +699,8 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         this.commitMessages=new Map(state.commitMessages)
         this.gitNoticeByRoot=new Map(state.gitNoticeByRoot);this.repositories=state.repositories;this.gitGroups=state.gitGroups
         this.gitWorkspace=state.gitWorkspace;this.gitNotice=state.gitNotice;this.gitScanCompleted=state.gitScanCompleted;this.gitScope=state.gitScope
-        this.error=state.error;this.collapsed=new Map(state.collapsed)
+        const reconnected=selection.remote&&state.catalog!==selection.workspace
+        this.error=reconnected?'':state.error;this.collapsed=new Map(state.collapsed)
         this.activityCategory=state.activityCategory;this.activityStatus=state.activityStatus
         this.gitSetupMode=state.gitSetupMode;this.gitSetupName=state.gitSetupName;this.gitSetupEmail=state.gitSetupEmail
         this.gitSetupUrl=state.gitSetupUrl;this.gitSetupDirectory=state.gitSetupDirectory;this.gitSetupRoot=state.gitSetupRoot
@@ -711,7 +712,12 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         if(!this.browserWorkspace){void this.refresh(true);return}
         this.watchWorkspace()
         // Restoring the tab invalidated the first read while SSH was authenticating.
-        if(state.directoryPending)void this.refreshFiles()
+        if(state.directoryPending||reconnected)void this.refreshFiles()
+        if(reconnected){
+            this.gitScanCache.clear()
+            this.gitNeedsScan=true
+            this.automaticGitScans.delete(this.currentGitScope())
+        }
     }
     private projectContext (workspace: Workspace): Workspace {
         const remote = this.selection?.remote
@@ -1164,8 +1170,10 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
                     if(workspace)await this.projectStore.open(project,workspace,selection.remote,source)
                 }
             }
+            if(request!==this.manualRefreshRequest)return
             if(this.mode==='git')await this.gitStatus()
             else await this.refresh()
+            if(request!==this.manualRefreshRequest)return
             const workspace=this.browserWorkspace??this.selection?.workspace
             if(workspace)await refreshOpenedWorkspaceFiles(this.app,workspace)
         }finally{
@@ -1216,7 +1224,17 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
                 }
             }
         }
-        catch(error){if(!controller.signal.aborted)logOperation('读取工作区目录',{root:workspace.root,background:!!options.background,error:String(error)});if(active()&&!options.background)this.error=String(error)}
+        catch(error){
+            // SFTP can reject just before Tabby reports the shell disconnect.
+            // Let that event invalidate this read before publishing a stale error.
+            if(active()&&!options.background&&workspace.kind==='remote'){
+                await new Promise(resolve=>setTimeout(resolve,150))
+            }
+            if(active()){
+                logOperation('读取工作区目录',{root:workspace.root,background:!!options.background,error:String(error)})
+                if(!options.background)this.error=String(error)
+            }
+        }
         finally{
             if(active()&&!options.background){this.loading=false;if(options.preserveError&&!this.nodes.length&&requestError)this.error=requestError;this.ensureGitScan()}
             controller.abort()
@@ -1836,7 +1854,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         if(this.repositories.includes(entry)&&!entry.error)await this.loadGitInspector(entry,undefined,quiet)
     }
     cancelRelay(repository:GitRepositoryView):void{repository.relayCancel?.()}
-    get isRemote():boolean{return this.selection?.workspace?.executionEnvironment==='wsl'||Boolean(this.source&&isWslTerminal(this.source))||this.selection?.workspace?.kind==='remote'||Boolean(this.selection?.remote)}
+    get isRemote():boolean{return this.selection?.workspace?.executionEnvironment==='wsl'||Boolean(this.source&&isWslTerminal(this.source))||this.selection?.workspace?.kind==='remote'||Boolean(this.selection?.remote)||Boolean(this.source&&isSshTab(this.source))}
     get workspaceLabel():string{
         if(this.selection?.workspace)return this.selection.workspace.label
         const remote=this.selection?.remote
@@ -1845,6 +1863,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     get connectionLabel():string{
         if(this.selection?.workspace?.executionEnvironment==='wsl'||(this.source&&isWslTerminal(this.source)))return t('WSL 远程工作区')
         if(this.selection?.workspace)return this.isRemote?t('SSH 远程工作区'):t('本地工作区')
+        if(this.selection?.hint&&this.isRemote)return this.selection.hint
         return this.selection?.remote?.open?t('SSH 已连接 · 正在读取工作路径'):this.selection?t('正在读取工作路径'):t('等待终端')
     }
     private watchController?:AbortController
@@ -1916,7 +1935,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             if(this.mode==='files')await this.refreshFiles({preserveError:true,background:true})
             else if(this.mode==='git'&&!this.gitLoading&&this.gitChangedByWatch)await this.refreshWatchedGit()
         }finally{
-            if(workspace)await refreshOpenedWorkspaceFiles(this.app,workspace)
+            if(workspace&&version===this.version&&tab===this.activeTab)await refreshOpenedWorkspaceFiles(this.app,workspace)
             this.workspaceChangeBusy=false
             if(version===this.version&&tab===this.activeTab&&this.workspaceChangePending)this.workspaceChanged(this.browserWorkspace??this.selection!.workspace!)
         }

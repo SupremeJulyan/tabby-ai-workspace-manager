@@ -3,7 +3,7 @@ import { checkFileReadSize, checkFileWriteSize, fileWriteLimit } from '../shared
 import { posix } from 'node:path'
 import { shellQuote } from '../shared/shell-quote'
 import { FileSessionPool } from '../services/file-session-pool'
-import { remoteWorkspace } from '../adapters/remote-workspace'
+import { remoteWorkspace, remoteWorkspaceSession } from '../adapters/remote-workspace'
 import { isSshTab } from '../adapters/ssh-compat'
 import { isBinaryFileError } from '../shared/binary-file'
 import { filePaneReleaseDelayMs, type PaneLayout } from '../shared/pane-layout'
@@ -216,6 +216,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
     private notifications: NotificationsService
     private removePaneHeader?:()=>void
     private unregisterFile?:()=>void
+    private sshReadVersion=0
     private sshReconnectSubscriptions:Array<{unsubscribe():void}>=[]
     private sshReconnectTimers=new Map<object,ReturnType<typeof setTimeout>>()
     private recoveryController=new AbortController()
@@ -634,19 +635,37 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
             this.loading = false
             if(this.renderOnOpen&&!this.error&&!this.initialFind&&!this.recoveryController.signal.aborted)void this.toggleMarkdown()
             if(this.initialFind)this.search.restore(this.initialFind)
-            if(!this.recoveryController.signal.aborted&&!this.isDiff&&this.initialContent===undefined&&!this.waitingForConnection)this.unregisterFile=registerOpenedWorkspaceFile({workspace:this.workspace,filePath:this.filePath,refresh:()=>this.reloadOpenFile()})
+            if(!this.recoveryController.signal.aborted&&!this.isDiff&&this.initialContent===undefined&&!this.waitingForConnection)this.trackOpenFile()
         }
+    }
+    private trackOpenFile():void {
+        const workspace=this.workspace
+        let closed=false
+        const session=workspace.kind==='remote'?remoteWorkspaceSession(workspace):undefined
+        const subscription=session?.willDestroy$?.subscribe(()=>{
+            closed=true
+            if(this.workspace===workspace)this.sshReadVersion++
+        })
+        const unregister=registerOpenedWorkspaceFile({workspace,filePath:this.filePath,refresh:async()=>{
+            if(!closed&&this.workspace===workspace)await this.reloadOpenFile()
+        }})
+        this.unregisterFile=()=>{subscription?.unsubscribe();unregister()}
     }
     async reloadOpenFile (): Promise<void> {
         if(!this.retainFileContent||this.fileContentReleased||this.loading||this.saving||(this.readonly&&!this.error)||this.dirty||this.saveIssue)return
-        const original=this.original
+        if(this.reconnecting||this.sshReconnectTimers.size)return
+        const original=this.original,workspace=this.workspace,version=this.sshReadVersion
+        const current=()=>workspace===this.workspace&&version===this.sshReadVersion&&!this.recoveryController.signal.aborted
         try {
-            const file=await this.workspace.read(this.filePath)
-            if(this.loading||this.saving||(this.readonly&&!this.error)||this.dirty||this.saveIssue||this.original!==original)return
+            const file=await workspace.read(this.filePath)
+            if(!current()||this.loading||this.saving||(this.readonly&&!this.error)||this.dirty||this.saveIssue||this.original!==original)return
             this.content=file.content;this.original=file.content;this.hash=file.hash
             this.error='';this.readonly=false
             if(this.markdownPreview){this.markdownPreview=false;await this.toggleMarkdown()}
-        } catch(error) {this.error=String(error)}
+        } catch(error) {
+            if(current()&&workspace.kind==='remote')await new Promise(resolve=>setTimeout(resolve,150))
+            if(current())this.error=String(error)
+        }
     }
     private async closeMissingFile():Promise<void> {
         if(this.recoveryController.signal.aborted)return
@@ -659,6 +678,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         const token=fileWorkspaceToken(this.workspace)
         if(!token)return
         this.reconnecting=true
+        const version=++this.sshReadVersion
         const preserve=this.dirty||!!this.saveIssue
         try{
             this.reconnectPool??=new FileSessionPool(this.app,this.injector)
@@ -692,10 +712,14 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
                 this.markdownPreview=false;this.markdownVersion++
             }
             this.unregisterFile?.()
-            this.unregisterFile=registerOpenedWorkspaceFile({workspace:this.workspace,filePath:this.filePath,refresh:()=>this.reloadOpenFile()})
+            this.trackOpenFile()
             this.error=''
-        }catch(error){if(!this.recoveryController.signal.aborted)this.error=String(error)}
-        finally{this.reconnecting=false}
+        }catch(error){
+            if(version===this.sshReadVersion&&!this.recoveryController.signal.aborted){
+                await new Promise(resolve=>setTimeout(resolve,150))
+                if(version===this.sshReadVersion&&!this.recoveryController.signal.aborted)this.error=String(error)
+            }
+        }finally{this.reconnecting=false}
     }
     private watchSshReconnects():void{
         if(this.workspace?.kind!=='remote')return
@@ -709,12 +733,16 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
                 if(!profile||profile.options.host!==token.host||(profile.options.port??22)!==(token.port??22)||
                     (token.profileId&&profile.id!==token.profileId)||
                     (tab.sshSession?.authUsername??profile.options.user)!==token.user)continue
-                this.sshReconnectSubscriptions.push(tab.sessionChanged$.subscribe(()=>{
+                this.sshReconnectSubscriptions.push(tab.sessionChanged$.subscribe(shell=>{
+                    // A refresh on the previous shell can settle after the next shell opens.
+                    this.sshReadVersion++
                     const key=tab as object,old=this.sshReconnectTimers.get(key)
                     if(old)clearTimeout(old)
+                    // A disconnected Tabby shell can leave its SSH wrapper marked open.
+                    if(shell===null){this.sshReconnectTimers.delete(key);return}
                     const timer=setTimeout(()=>{
                         this.sshReconnectTimers.delete(key)
-                        if(tab.sshSession?.open&&!this.recoveryController.signal.aborted)void this.reconnectFile()
+                        if(tab.session!==null&&tab.sshSession?.open&&!this.recoveryController.signal.aborted)void this.reconnectFile()
                     },300)
                     this.sshReconnectTimers.set(key,timer)
                 }))

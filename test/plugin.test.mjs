@@ -188,10 +188,16 @@ test('remote hosts populate the SSH workspace after asynchronous authentication 
     assert.equal(registry.current.value.workspace.root,'/srv/site')
     assert.equal(registry.connectedSshTabs[0],terminal)
     terminal.session.destroyed$.next()
+    assert.equal(registry.connectedSshTabs.length,0)
     terminal.session=null
     terminal.sessionChanged$.next(null)
     assert.equal(registry.connectedSshTabs.length,0)
+    terminal.focused$.next()
     assert.equal(registry.current.value.workspace,undefined)
+    assert.equal(registry.current.value.hint,'终端已断开')
+    terminal.session={destroyed$:new Subject()}
+    terminal.sessionChanged$.next(terminal.session)
+    assert.equal(registry.current.value.workspace.root,'/srv/site')
     registry.unregister(terminal)
     assert.equal(terminal.sessionChanged$.observed,false)
 })
@@ -3774,6 +3780,26 @@ test('SSH terminal reconnect automatically rebinds matching open file editors',a
         assert.equal(editor.error,'')
         assert.equal(editor.content,'edited');assert.equal(editor.original,'original');assert.equal(editor.hash,'old-hash')
         assert.equal(editor.dirty,true);assert.equal(checkedPath,'/project/job.sh')
+        checkedPath=undefined
+        editor.original=editor.content
+        let failRefresh
+        editor.workspace.read=()=>new Promise((_resolve,reject)=>{failRefresh=reject})
+        const refresh=editor.reloadOpenFile()
+        terminal.session=null;changed.next(null)
+        failRefresh(new Error('old session closed'))
+        await refresh
+        assert.equal(editor.error,'','a failed refresh from the previous shell must not overwrite the disconnected state')
+        editor.original='original'
+        await new Promise(resolve=>setTimeout(resolve,350))
+        assert.equal(checkedPath,undefined,'a disconnected shell must not trigger a file read')
+        const replacement=makeSession(true)
+        connected.openSFTP=async()=>{throw new Error('old session still reports open')}
+        terminal.sshSession=replacement;terminal.session={open:true};changed.next(terminal.session)
+        await new Promise(resolve=>setTimeout(resolve,450))
+        assert.equal(editor.error,'')
+        assert.equal(checkedPath,'/project/job.sh')
+        assert.equal(editor.content,'edited')
+        assert.equal(references,1)
     }finally{editor.ngOnDestroy();provider.ngOnDestroy()}
     assert.equal(references,0)
 })
@@ -3840,6 +3866,15 @@ test('switching to a dedicated SSH terminal keeps saved projects before and afte
         assert.equal(registry.current.value.remote,terminal.sshSession)
         assert.deepEqual(tree.projects.map(project=>project.id),['a','b'])
         assert.equal(tree.activeProject,'b')
+        terminal.session.destroyed$.next()
+        assert.equal(tree.connectionLabel,'终端已断开')
+        assert.equal(tree.selection.workspace,undefined)
+        terminal.sshSession={open:true,profile:terminal.profile,authUsername:'ops',willDestroy$:new Subject()}
+        terminal.session={destroyed$:new Subject()}
+        terminal.sessionChanged$.next(terminal.session)
+        assert.equal(tree.activeProject,'b')
+        assert.equal(tree.selection.remote,terminal.sshSession)
+        assert.equal(scans,2,'reconnect rescans Git once with the new backend')
     }finally{tree.ngOnDestroy();registry.unregister(terminal)}
 })
 
@@ -3934,6 +3969,36 @@ test('SSH authentication restarts the directory listing interrupted during works
         finish([{name:'stale.txt',path:'stale.txt',directory:false}])
         await new Promise(resolve=>setImmediate(resolve))
         assert.equal(tree.nodes[0]?.name,'two.txt')
+        assert.equal(tree.loading,false)
+    }finally{tree.ngOnDestroy()}
+})
+
+test('SSH disconnect keeps remote labels and reconnect refreshes a previously loaded directory',async()=>{
+    const {BehaviorSubject,Subject}=await import('rxjs'),plugin=load()
+    const terminal=new SSHTabComponent()
+    terminal.profile={id:'fixture',type:'ssh',options:{host:'server',user:'alice'}}
+    const current=new BehaviorSubject(null)
+    const tree=new plugin.TreeComponent({current},{},{},{disable:async()=>{}},{},{},{})
+    tree.ensureGitScan=()=>{}
+    tree.watchWorkspace=()=>{}
+    const workspace={id:'one',kind:'remote',host:'server',root:'/one',async list(){return [{name:'old',path:'old',directory:false}]}}
+    const remote={open:true,profile:terminal.profile,ssh:{},willDestroy$:new Subject(),
+        async openSFTP(){return {async readdir(){return [{name:'new',isDirectory:false}]}}}}
+    try{
+        current.next({terminal,workspace,hint:''})
+        await new Promise(resolve=>setImmediate(resolve))
+        assert.equal(tree.nodes[0]?.name,'old')
+        tree.error='session closed'
+        current.next({terminal,hint:'终端已断开'})
+        assert.equal(tree.isRemote,true)
+        assert.equal(tree.connectionLabel,'终端已断开')
+        assert.equal(tree.nodes.length,0)
+        current.next(null)
+        current.next({terminal,hint:'终端已断开'})
+        current.next({terminal,workspace:{...workspace},remote,hint:''})
+        await new Promise(resolve=>setImmediate(resolve))
+        assert.equal(tree.error,'')
+        assert.equal(tree.nodes[0]?.name,'new')
         assert.equal(tree.loading,false)
     }finally{tree.ngOnDestroy()}
 })

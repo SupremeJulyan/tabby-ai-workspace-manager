@@ -27,7 +27,7 @@ export interface WorkspaceSelection {
     hint: string
 }
 interface RestoredWorkspace { host: string; port: number; user?: string; remoteRoot: string;workspaceId?:string;terminalOnly?:boolean }
-interface RecordEntry { selection: WorkspaceSelection; root?: string; session?: unknown; version: number; pinned: boolean; restored?: RestoredWorkspace; subscriptions: Subscription[] }
+interface RecordEntry { selection: WorkspaceSelection; root?: string; session?: unknown; staleRemote?: SSHSession; version: number; pinned: boolean; restored?: RestoredWorkspace; subscriptions: Subscription[] }
 
 function configuredRoot(terminal:BaseTerminalTabComponent<any>):string|undefined{
     const options=terminal.profile?.options??{}
@@ -46,7 +46,7 @@ export class WorkspaceRegistry {
     readonly current = new BehaviorSubject<WorkspaceSelection|null>(null)
     readonly sshSessionsChanged = new Subject<void>()
     get connectedSshTabs () {
-        return [...this.entries.keys()].filter(isSshTab).filter(tab => tab.sshSession?.open && tab.session)
+        return [...this.entries.keys()].filter(isSshTab).filter(tab => tab.sshSession?.open && tab.session && this.entries.get(tab)?.staleRemote !== tab.sshSession)
     }
     readonly selectionChanged = new Subject<{terminal:BaseTerminalTabComponent<any>;selection:WorkspaceSelection}>()
     private entries = new Map<BaseTerminalTabComponent<any>, RecordEntry>()
@@ -127,14 +127,14 @@ export class WorkspaceRegistry {
                         :candidate&&original&&candidate.profile.options.host===original.profile.options.host
                             &&(candidate.profile.options.port??22)===(original.profile.options.port??22)
                             &&(candidate.authUsername??candidate.profile.options.user)===(original.authUsername??original.profile.options.user)
-                    const remote=candidate?.open&&sameIdentity?candidate:undefined
+                    const remote=candidate?.open&&sameIdentity&&this.entries.get(source)?.staleRemote!==candidate?candidate:undefined
                     if(entry.selection.remote!==remote){
                         if(remote){
                             const backend=remoteWorkspace(remote,pinned.workspace.root)
                             const selection={...pinned,remote,sourceTerminal:source,workspace:{...backend,sourceWorkspace:backend,id:pinned.workspace.id}}
                             entry.selection=selection;this.pinnedSelections.set(terminal,selection)
                             this.selectionChanged.next({terminal,selection})
-                        }else entry.selection={terminal,sourceTerminal:source,hint:t('等待来源终端重新连接 SSH…')}
+                        }else entry.selection={terminal,sourceTerminal:source,hint:source===terminal?t('终端已断开'):t('等待来源终端重新连接 SSH…')}
                         if(this.current.value?.terminal===terminal)this.emit(entry.selection)
                     }
                 }
@@ -143,7 +143,7 @@ export class WorkspaceRegistry {
             const metadata = entry.restored
             if (!metadata || entry.pinned) continue
             const matches = [...this.entries.keys()].filter(candidate => {
-                if (!isSshTab(candidate) || !candidate.sshSession?.open) return false
+                if (!isSshTab(candidate) || !candidate.sshSession?.open || this.entries.get(candidate)?.staleRemote === candidate.sshSession) return false
                 const remote = candidate.sshSession
                 const options = remote.profile.options
                 return options.host === metadata.host && (options.port ?? 22) === metadata.port
@@ -206,6 +206,7 @@ export class WorkspaceRegistry {
             const session = terminal.session
             try {
                 const remote = isSshTab(terminal) ? terminal.sshSession ?? undefined : undefined
+                if (entry.staleRemote && entry.staleRemote === remote) return
                 if (isSshTab(terminal) && !remote?.open) {
                     entry.selection={terminal,remote,hint:t('正在连接 SSH…')}
                     if(this.current.value?.terminal===terminal)this.emit(entry.selection)
@@ -270,10 +271,18 @@ export class WorkspaceRegistry {
             // Force inspect() to create a fresh Workspace and transport for the new connection.
             entry.session = undefined
             const session = terminal.session
-            if (isSshTab(terminal)) this.sshSessionsChanged.next()
+            if (isSshTab(terminal)) {
+                if (session) entry.staleRemote = undefined
+                this.sshSessionsChanged.next()
+            }
             if (session) {
                 sessionSubscriptions.push(session.destroyed$.subscribe(() => {
-                    if (entry.pinned) return
+                    // Tabby can leave sshSession.open true after the shell is gone.
+                    if (isSshTab(terminal)) {
+                        entry.staleRemote = terminal.sshSession?.open ? terminal.sshSession : undefined
+                        this.sshSessionsChanged.next()
+                    }
+                    if (entry.pinned) { this.restoreBindings(); return }
                     entry.version++; entry.root = undefined
                     entry.selection = { terminal, hint: t('终端已断开') }
                     if (this.current.value?.terminal === terminal) this.emit(entry.selection)

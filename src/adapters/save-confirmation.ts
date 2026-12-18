@@ -60,6 +60,7 @@ export class SaveConfirmation {
                 throw error
             }
             attempt.message ||= t('保存失败，保存未确认，远端内容可能不完整')
+            if(controller.signal.aborted&&error===controller.signal.reason)throw error
             throw new Error(`${attempt.message}: ${String(error)}`,{cause:error})
         } finally {
             clearTimeout(timer)

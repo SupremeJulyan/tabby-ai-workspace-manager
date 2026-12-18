@@ -14,7 +14,7 @@ export class FileSessionPool {
         if(this.disposed)throw new Error('File connection pool is closed')
         const key=JSON.stringify([token.profileId,token.host,token.port??22,token.user])
         const cached=this.sessions.get(key)
-        if(cached?.open)return cached
+        if(cached?.open&&!reconnect)return cached
         const pending=this.connecting.get(key)
         if(pending)return pending
         for(const top of this.app.tabs??[]){
@@ -26,7 +26,8 @@ export class FileSessionPool {
                     ||(token.profileId&&profile.id!==token.profileId))continue
                 const user=tab.sshSession?.authUsername??profile.options.user
                 if(user!==token.user)continue
-                if(tab.sshSession?.open)return this.retain(key,tab.sshSession)
+                if(tab.sshSession?.open&&tab.session!==null)return this.retain(key,tab.sshSession)
+                if(cached?.open&&cached!==tab.sshSession)return cached
                 if((tab.frontendIsReady&&!reconnect)||typeof tab.setupOneSession!=='function')continue
                 const started=Date.now()
                 logFileRecovery('pool-connect-start',{token})
