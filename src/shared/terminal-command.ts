@@ -1,21 +1,27 @@
+import { randomUUID } from 'node:crypto'
 import type { BaseTerminalTabComponent } from 'tabby-terminal'
 import type { GitResult } from '../arw-tree/git/remote-git'
 import type { RemoteShell } from './shell-integration'
 import { terminalDirectoryCommand } from './terminal-directory-command'
 
-const modes=new WeakMap<object,{enabled:boolean;controller:AbortController;shell:RemoteShell}>()
+const modes=new WeakMap<object,{id:string;controller:AbortController;shell:RemoteShell}>()
 const running=new WeakSet<object>()
 export function setTerminalCommandMode(tab:object,enabled:boolean,shell:RemoteShell='bash'):void {
     modes.get(tab)?.controller.abort(new Error('Terminal mode stopped'))
-    modes.set(tab,{enabled,controller:new AbortController(),shell})
+    if(enabled)modes.set(tab,{id:`terminal:${randomUUID()}`,controller:new AbortController(),shell})
+    else modes.delete(tab)
 }
-export function isTerminalCommandMode(tab:object):boolean {return modes.get(tab)?.enabled??false}
+export function isTerminalCommandMode(tab:object):boolean {return modes.has(tab)}
+export function terminalCommandTarget(tab:object) {
+    const mode=modes.get(tab)
+    return mode&&{id:mode.id,signal:mode.controller.signal}
+}
 
 type Terminal=BaseTerminalTabComponent<any>
 /** Send the original command to the existing PTY and collect output between shell events. */
-export async function runTerminalCommand(tab:Terminal,root:string,command:string,signal:AbortSignal,maxBytes=8*1024*1024):Promise<GitResult> {
+export async function runTerminalCommand(tab:Terminal,root:string|null,command:string,signal:AbortSignal,maxBytes=8*1024*1024):Promise<GitResult> {
     const mode=modes.get(tab),session=tab.session
-    if(!mode?.enabled)throw new Error('Terminal mode is not enabled')
+    if(!mode)throw new Error('Terminal mode is not enabled')
     if(!session?.open||tab.alternateScreenActive)throw new Error('Return to the connected shell prompt before running a command')
     if(running.has(tab))throw new Error('Another Agent command is already running in this terminal')
     command=command.replace(/\r\n/g,'\n')
@@ -26,9 +32,8 @@ export async function runTerminalCommand(tab:Terminal,root:string,command:string
     running.add(tab)
     try {
         if(tab.session!==session)throw new Error('Terminal session changed')
-        // Keep command execution anchored to the selected workspace. PTY cwd
-        // reporting is intentionally not used by workspace binding.
-        const changeDirectory=terminalDirectoryCommand(tab,root)
+        // Workspace-bound calls still select their root. Direct terminal calls keep the live shell cwd.
+        const changeDirectory=root===null?undefined:terminalDirectoryCommand(tab,root)
         return await new Promise<GitResult>((resolve,reject)=>{
             let buffer='',bytes=0,settled=false
             let idle:ReturnType<typeof setTimeout>|undefined
@@ -61,7 +66,7 @@ export async function runTerminalCommand(tab:Terminal,root:string,command:string
             const text=command.replace(/\r\n/g,'\n')
             const input=text.includes('\n')&&tab.frontend?.supportsBracketedPaste()
                 ?`\x1b[200~${text}\x1b[201~`:text.replace(/\n/g,'\r')
-            try{tab.sendInput(`${changeDirectory}\r`);tab.sendInput(input+'\r');if(!settled)schedule()}catch(error){finish(error)}
+            try{if(changeDirectory)tab.sendInput(`${changeDirectory}\r`);tab.sendInput(input+'\r');if(!settled)schedule()}catch(error){finish(error)}
         })
     } finally {running.delete(tab)}
 }

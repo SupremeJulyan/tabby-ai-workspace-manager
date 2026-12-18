@@ -29,7 +29,7 @@ For a positional argument starting with a hyphen, quote the separator in PowerSh
 ## Quick start
 
 1. Open a local or WSL terminal, or connect over SSH; the sidebar shows its workspace.
-2. Browse to your project and click **+** beside the workspace heading to save it.
+2. Browse to your project and click **↑** next to the path to save it.
 3. Codex and Claude are provided by default, with their corresponding maximum-permission flags in both startup and recovery commands. The first entry is the default AI for workspaces. Choose a shared launch shell and modify or add entries in **Tabby Settings → AI Workspace Manager**; each AI has a startup command, recovery command, and proxy, and commands may use a PATH name or full path with arguments. A custom AI from the legacy configuration is retained as the first entry.
 4. Select a saved workspace to choose an AI. Workspaces without an explicit choice use the first configured AI; explicit choices are saved per workspace. Click **AI** to launch it.
 
@@ -83,7 +83,7 @@ Remote image and PDF previews require SFTP.
 - Continue previous sessions with Tabby's tab recovery and AI CLI recovery arguments.
 - Browse and edit workspace files, search content, execute commands, and operate Git through ARW.
 - View ARW operations, status, and errors in **AI Activity**, and retry forwarding after a remote connection failure.
-- Use remote terminal mode to run AI commands in the current interactive terminal with its shell environment.
+- At a local or SSH shell prompt, click the terminal button next to the workspace heading. This hides the workspace list. Click **AI** to start an assistant. Running `arw exec "pwd"` in that pane sends the command directly to the original shell, retaining its current directory and environment. Turning the mode off restores the list and revokes the terminal connection. Check the result when `completionKnown: false` appears because interactive shells do not reliably report exit codes.
 
 ## ARW CLI
 

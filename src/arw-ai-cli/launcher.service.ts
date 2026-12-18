@@ -131,7 +131,7 @@ export class AiLauncherService {
         let unregister:(()=>Promise<void>)|undefined
         let server: ForwardingServer|undefined
         let retained = false
-        const releaseForwarding=workspace.kind==='remote'?this.projects?.retainForAi(workspace.id):undefined
+        const releaseForwarding=workspace.kind==='remote'&&!selection.terminalMode?this.projects?.retainForAi(workspace.id):undefined
         let agentCwd:string|undefined
         const remote = selection.remote
         let disconnected: {unsubscribe():void}|undefined
@@ -153,8 +153,8 @@ export class AiLauncherService {
         try {
             const source=selection.sourceTerminal??selection.terminal
             const terminalMode=Boolean(selection.terminalMode)
-            if(terminalMode)workspace.id=`terminal:${randomUUID()}`
-            const shared = terminalMode?undefined:this.projects?.connection(workspace.id, source)
+            const shared = this.projects?.connection(workspace.id, source)
+            if(terminalMode&&(!workspace.id.startsWith('terminal:')||!shared||!isTerminalCommandMode(source)))throw new Error(t('请回到 shell 命令提示符后重试。'))
             // A separate terminal must never replace another terminal’s catalog entry.
             if(remote && !terminalMode && !shared && this.projects?.connection(workspace.id)) workspace.id=`remote:${randomUUID()}`
             const title=workspaceNames([workspace])[0]
@@ -184,8 +184,8 @@ export class AiLauncherService {
             }
             if (shell.shellType) env.ARW_AGENT_SHELL_TYPE=shell.shellType
             let agentCwd = workspace.root
-            if (workspace.kind === 'remote'||terminalMode) {
-                if (workspace.kind==='remote'&&!remote?.open) throw new Error(t('原 SSH 会话已断开'))
+            if (workspace.kind === 'remote') {
+                if (!remote?.open) throw new Error(t('原 SSH 会话已断开'))
                 if(remote){remote.ref(); retained = true}
                 if (!shared) {
                     const cliFiles=cliWorkspaceFiles(workspace)

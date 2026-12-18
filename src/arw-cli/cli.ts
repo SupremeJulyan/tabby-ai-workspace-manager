@@ -56,6 +56,8 @@ async function main(): Promise<void> {
       return undefined;
     }) : String(explicitConfig);
   const binding=framedConfig===undefined?readWorkspaceBinding(process.cwd()):undefined;
+  const terminalId=process.env.ARW_SESSION_WORKSPACE_ID;
+  if(framedConfig===undefined&&!binding&&!values.id&&terminalId?.startsWith('terminal:')&&(verb==='exec'||verb==='output'))values.id=terminalId;
   const boundWorkspace=verb!=='workspaces'&&!values.id&&Boolean(binding);
   if(boundWorkspace)values.id=binding!.workspaceId;
   if (verb !== 'workspaces' && framedConfig===undefined && !values.id) throw new Error('--id is required: the current directory has no .awm/workspace.json binding; select a workspace from arw workspaces');

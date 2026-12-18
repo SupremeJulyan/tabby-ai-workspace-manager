@@ -5,7 +5,7 @@ import { checkFileReadSize } from '../shared/file-size-policy'
 import { limitConcurrency } from '../shared/concurrency'
 import { rememberWorkspace, restoredWorkspaceProfile, workspaceRecoveryState } from '../shared/workspace-recovery'
 import { logOperation } from '../services/operation-log'
-import { setTerminalCommandMode } from '../shared/terminal-command'
+import { isTerminalCommandMode, setTerminalCommandMode, terminalCommandTarget } from '../shared/terminal-command'
 import { openFilePane } from './open-file-pane'
 import { FileSelection } from './file-selection'
 import { topLevelItems, moveWorkspaceItem, deleteWorkspaceItem, renamedPath, createWorkspaceItem } from './workspace-file-actions'
@@ -75,7 +75,6 @@ interface TabState {
     directoryListings:Map<string,{expires:number;files:Promise<WorkspaceFile[]>}>;
     mode:'files'|'git'|'activity';
     projectsExpanded:boolean;
-    terminalMode:boolean;
     commitMessages:Map<string,string>;
     gitNoticeByRoot:Map<string,{error:string;message?:string}>;
     repositories:GitRepositoryView[];
@@ -434,7 +433,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     hint = t('选择一个本地或 SSH 终端')
     terminalShell:RemoteShell='bash'
-    private terminalModeSwitching=false
+    terminalModeSwitching=false
     mode: 'files'|'git'|'activity' = 'files'
     private viewScroll={savedWorkspaces:0,browser:0,footer:0}
     private get currentActivityScopes (): Set<string> {
@@ -568,7 +567,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     projects: ArwProject[] = []
     activeProject = ''
     projectsExpanded = true
-    terminalMode = false
+    get terminalMode():boolean {return Boolean(this.source&&isTerminalCommandMode(this.source))}
     commitMessages = new Map<string,string>()
     private browserWorkspace?: Workspace
     private tabStates=new WeakMap<object,TabState>()
@@ -611,7 +610,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             relativePath:this.relativePath,activeProject:this.activeProject,filterText:this.filterText,
             directoryDraft:this.directoryDraft,directoryCandidates:[...this.directoryCandidates],directoryCandidateIndex:this.directoryCandidateIndex,
             directoryInputScroll:this.directoryInputScroll,directoryCaretAtEnd:this.directoryCaretAtEnd,directoryListings:new Map(this.directoryListings),
-            mode:this.mode,projectsExpanded:this.projectsExpanded,terminalMode:this.terminalMode,
+            mode:this.mode,projectsExpanded:this.projectsExpanded,
             commitMessages:new Map(this.commitMessages),
             gitNoticeByRoot:new Map(this.gitNoticeByRoot),repositories:[...this.repositories],gitGroups:[...this.gitGroups],
             gitWorkspace:this.gitWorkspace,gitNotice:this.gitNotice,gitScanCompleted:this.gitScanCompleted,gitScope:this.gitScope,
@@ -676,7 +675,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         this.loading=false;this.gitLoading=false;this.browserWorkspace=undefined
         this.nodes=[];this.relativePath='';this.filterText='';this.directoryDraft=null;this.directoryCandidates=[]
         this.directoryCandidateIndex=0;this.directoryInputScroll=0;this.directoryCaretAtEnd=true;this.directoryListings.clear()
-        this.mode='files';this.projectsExpanded=true;this.terminalMode=false
+        this.mode='files';this.projectsExpanded=true
         this.commitMessages=new Map();this.gitNoticeByRoot=new Map();this.repositories=[];this.gitGroups=[];this.gitWorkspace=undefined
         this.gitNotice='';this.gitScanCompleted=false;this.gitScope=undefined;this.error='';this.collapsed=new Map()
         this.activityCategory='all';this.activityStatus='all'
@@ -695,7 +694,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         this.directoryDraft=state.directoryDraft;this.directoryCandidates=state.directoryCandidates
         this.directoryCandidateIndex=state.directoryCandidateIndex;this.directoryInputScroll=state.directoryInputScroll;this.directoryCaretAtEnd=state.directoryCaretAtEnd
         this.directoryListings=new Map(state.directoryListings)
-        this.mode=state.mode==='activity'&&!this.isRemote?'files':state.mode;this.projectsExpanded=state.projectsExpanded;this.terminalMode=this.isRemote && state.terminalMode
+        this.mode=state.mode==='activity'&&!this.isRemote?'files':state.mode;this.projectsExpanded=state.projectsExpanded
         this.commitMessages=new Map(state.commitMessages)
         this.gitNoticeByRoot=new Map(state.gitNoticeByRoot);this.repositories=state.repositories;this.gitGroups=state.gitGroups
         this.gitWorkspace=state.gitWorkspace;this.gitNotice=state.gitNotice;this.gitScanCompleted=state.gitScanCompleted;this.gitScope=state.gitScope
@@ -846,10 +845,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         }catch(error){logOperation('自动提取 Git 上游状态',{root:workspace.root,error:String(error)})}
     }
     private loadProjects (workspace?: Workspace): void {
-        const root=this.browserWorkspace?this.breadcrumb:workspace?.root
-        this.projects = this.terminalMode
-            ? root ? [{id:'terminal',name:root,root,agentId:configuredAiCommands(this.config?.store.omw)[0]?.id}] : []
-            : workspace && this.projectStore ? this.projectStore.list(this.projectContext(workspace)) : []
+        this.projects = !this.terminalMode&&workspace&&this.projectStore ? this.projectStore.list(this.projectContext(workspace)) : []
         const names=workspaceNames(this.projects.map(project=>({kind:workspace?.kind??'local',root:project.root})),false)
         this.projects=this.projects.map((project,index)=>({...project,name:names[index]}))
         this.activeProject = this.projects.find(project=>project.root===this.breadcrumb)?.id ?? ''
@@ -1004,7 +1000,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     async launchProject (project: ArwProject, event?: Event): Promise<void> {
         event?.stopPropagation()
-        if(this.switchingWorkspace||this.activeProject!==project.id)return
+        if(this.terminalMode||this.switchingWorkspace||this.activeProject!==project.id)return
         const selectedAgentId=this.projectAgentId(project)||undefined
         if(!selectedAgentId||!this.aiAgents.some(agent=>agent.id===selectedAgentId)){
             this.error=t('请先为此工作区选择 AI');this.render();return
@@ -1013,13 +1009,13 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         if (!workspace) return
         const tab=this.activeTab,request=this.projectSelectionRequest,selection=this.selection
         if(!selection)return
-        if (workspace.kind === 'remote' && this.projectStore && !this.terminalMode) {
+        if (workspace.kind === 'remote' && this.projectStore) {
             try { await this.projectStore.open(project,workspace,selection.remote,selection.sourceTerminal??selection.terminal) }
             catch (error) { if(tab===this.activeTab){this.error=t`工作区转发开启失败：${String(error)}`;this.render()}return }
             if (!this.projectStore.connection(project.id)) return
         }
-        if(tab!==this.activeTab||request!==this.projectSelectionRequest||this.switchingWorkspace)return
-        await this.ai.launchConfigured({ ...selection, workspace,terminalMode:this.terminalMode },selectedAgentId)
+        if(tab!==this.activeTab||request!==this.projectSelectionRequest||this.switchingWorkspace||this.terminalMode)return
+        await this.ai.launchConfigured({ ...selection, workspace },selectedAgentId)
     }
     get visibleNodes (): TreeNode[] {
         const query=this.filterText.trim().toLocaleLowerCase()
@@ -1035,21 +1031,34 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     get changeCount (): number { return this.gitGroups.reduce((sum,group)=>sum+group.changes.length,0) }
     filteredChanges(changes:GitChange[]):GitChange[]{const query=this.filterText.trim().toLocaleLowerCase();return query?changes.filter(change=>change.path.toLocaleLowerCase().includes(query)):changes}
+    async launchTerminalAgent():Promise<void>{
+        const source=this.source,selection=this.selection
+        const target=source&&terminalCommandTarget(source)
+        if(!target||!selection?.workspace||this.terminalModeSwitching)return
+        const workspace={...selection.workspace,id:target.id}
+        await this.ai.launchConfigured({...selection,workspace,terminalMode:true},this.aiAgents[0]?.id)
+    }
     async toggleTerminalMode (): Promise<void> {
-        if (!this.isRemote||this.terminalModeSwitching) return
-        const terminal=this.source
-        if(!terminal)return
+        const terminal=this.source,selection=this.selection
+        if(!terminal||!selection?.workspace||this.terminalModeSwitching||this.switchingWorkspace)return
+        const enable=!this.terminalMode
+        if(enable&&(!terminal.session?.open||terminal.alternateScreenActive)){
+            this.error=t('请回到 shell 命令提示符后重试。');this.render();return
+        }
         this.terminalModeSwitching=true
         try{
-            if(!this.terminalMode){
-                if(!terminal.session?.open||terminal.alternateScreenActive){this.error=t('请回到 shell 命令提示符后重试。');this.render();return}
+            setTerminalCommandMode(terminal,enable,this.terminalShell)
+            if(enable)await this.projectStore?.openTerminal(terminal,selection.workspace,selection.remote)
+        }catch(error){
+            if(this.source===terminal)this.error=String(error)
+        }finally{
+            this.terminalModeSwitching=false
+            if(this.source===terminal){
+                this.loadProjects(this.selection?.workspace)
+                this.rememberBrowsing()
             }
-            this.terminalMode=!this.terminalMode
-            setTerminalCommandMode(terminal,this.terminalMode,this.terminalShell)
-            this.projectsExpanded=true
-            this.loadProjects(this.selection?.workspace)
-            this.rememberBrowsing();this.render()
-        }finally{this.terminalModeSwitching=false}
+            this.render()
+        }
     }
     private rememberIfTabbed ():void{
         this.saveActiveState(false)

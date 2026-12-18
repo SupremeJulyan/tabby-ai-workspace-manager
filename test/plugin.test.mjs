@@ -1904,7 +1904,7 @@ test('terminal mode stays on its workspace root; refresh preserves the selected 
     const {localWorkspace}=require('../.build/arw-tree/workspace.js')
     const root=await mkdtemp(join(tmpdir(),'arw-terminal-mode-'))
     const plugin=load(),config={store:{omw:{agents:[{id:'codex',command:'codex',resumeCommand:'',proxyUrl:''}]}},async save(){}},notices=[],launched=[]
-    const store=plugin.default.ngModule.providers.find(entry=>entry.useFactory).useFactory(config)
+    const store=plugin.default.ngModule.providers.find(entry=>entry.useFactory).useFactory(config,{getConfigPath:()=>join(root,'config.yaml')})
     let pwdReads=0
     const terminal=new SSHTabComponent()
     const remote={open:true,profile:{options:{host:'fixture'}},willDestroy$:new Subject(),ref(){},unref(){},
@@ -1930,19 +1930,15 @@ test('terminal mode stays on its workspace root; refresh preserves the selected 
         const saved=tree.projects[0]
         await tree.toggleTerminalMode()
         assert.equal(tree.terminalMode,true)
-        assert.equal(tree.projects[0].id,'terminal')
-        assert.equal(tree.projects[0].root,root)
+        assert.equal(tree.projects.length,0)
         await tree.addProject()
-        assert.equal(tree.projects.length,1)
-        assert.equal(tree.projects[0].root,root)
         await tree.refresh()
-        assert.equal(tree.projects.length,1)
-        assert.equal(tree.projects[0].root,root)
+        assert.equal(tree.projects.length,0)
         assert.equal(tree.breadcrumb,root)
         assert.equal(pwdReads,0)
-        assert.equal(tree.projects[0].root,root)
-        assert.equal(tree.breadcrumb,root)
-        await tree.launchProject(tree.projects[0])
+        await tree.launchTerminalAgent()
+        assert.match(launched[0].workspace.id,/^terminal:/)
+        assert.ok(store.connection(launched[0].workspace.id,terminal))
         assert.equal(launched.length,1)
         assert.equal(launched[0].workspace.root,root)
         assert.equal(launched[0].terminal,terminal)
@@ -1958,8 +1954,10 @@ test('terminal mode stays on its workspace root; refresh preserves the selected 
         assert.match(template,/\|\| terminalMode.*addProject\(\)/s)
         assert.doesNotMatch(template,/followTerminal|跟随终端当前目录/)
         assert.match(template,/toggleTerminalMode\(\)/)
-        assert.match(template,/\*ngIf="terminalMode" class="fas fa-terminal"/)
-        assert.match(template,/\*ngIf="!terminalMode" class="workspace-icon"/)
+        const header=template.slice(0,template.indexOf('</header>'))
+        assert.doesNotMatch(header,/fa-plus|addProject|\*ngIf="isRemote"/)
+        assert.match(header,/launchTerminalAgent\(\)/)
+        assert.match(template,/selection\?\.workspace && !terminalMode && projectsExpanded/)
         assert.match(template,/class="project-ai"[^>]* \(click\)="launchProject\(project,\$event\)"/)
         assert.match(template,/stageChange\(change,repository\)/)
         assert.match(template,/commit\(repository\)/)
@@ -2853,7 +2851,7 @@ test('each terminal tab restores its complete sidebar state without refreshing c
             branch:'',branches:[],commits:[],inspector:'history',inspectorLoading:false,inspectorError:''}
         tree.repositories=[repository];tree.gitScope=tree.currentGitScope();tree.gitScanCompleted=true
         tree.setCommitMessage(repository,'left draft')
-        tree.filterText='left';tree.directoryDraft='/remote/a/dr';tree.projectsExpanded=false;tree.terminalMode=true
+        tree.filterText='left';tree.directoryDraft='/remote/a/dr';tree.projectsExpanded=false
         tree.activityCategory='write';tree.activityStatus='error';tree.error='left error';tree.gitSetupMode='init';tree.gitSetupError='setup error'
         tree.viewScroll={savedWorkspaces:12,browser:34,footer:5}
 
@@ -2877,7 +2875,7 @@ test('each terminal tab restores its complete sidebar state without refreshing c
         assert.equal(tree.filterText,'left')
         assert.equal(tree.directoryInput,'/remote/a/dr')
         assert.equal(tree.projectsExpanded,false)
-        assert.equal(tree.terminalMode,true)
+        assert.equal(tree.terminalMode,false)
         assert.equal(tree.activityCategory,'write')
         assert.equal(tree.activityStatus,'error')
         assert.equal(tree.error,'left error')
@@ -3046,7 +3044,7 @@ test('local workspaces open AI directly without forwarding or forwarding status'
         assert.equal(store.forwards.size,0)
         await tree.toggleTerminalMode()
         assert.equal(tree.terminalMode,false)
-        assert.match(plugin.TreeComponent.component.template,/\*ngIf="isRemote" class="icon-button" \[class.terminal-mode\]/)
+        assert.match(plugin.TreeComponent.component.template,/\[class.terminal-mode\]="terminalMode"/)
         await tree.launchProject(project)
         assert.equal(launched,undefined,'inactive workspace cannot launch AI')
         tree.activeProject=project.id
@@ -3432,7 +3430,7 @@ test('AI launch stops if workspace selection changes while forwarding starts',as
     const tree=Object.assign(Object.create(plugin.TreeComponent.prototype),{
         switchingWorkspace:false,activeProject:'one',projectSelectionRequest:1,activeTab:{},selection:{terminal:{}},
         config:{store:{omw:{agents:[{id:'codex',command:'codex',resumeCommand:'',proxyUrl:''}]}}},
-        savedWorkspace:()=>({kind:'remote',root:'/project'}),terminalMode:false,
+        savedWorkspace:()=>({kind:'remote',root:'/project'}),
         projectStore:{open(){return new Promise(resolve=>{finish=resolve})},connection(){return {}}},
         ai:{async launchConfigured(){launched++}},
     })
@@ -4001,4 +3999,45 @@ test('SSH disconnect keeps remote labels and reconnect refreshes a previously lo
         assert.equal(tree.nodes[0]?.name,'new')
         assert.equal(tree.loading,false)
     }finally{tree.ngOnDestroy()}
+})
+
+test('local terminal mode binds arw exec to the source shell and revokes the endpoint when disabled',async()=>{
+    const {Subject,BehaviorSubject}=await import('rxjs')
+    const {mkdtemp,rm}=await import('node:fs/promises')
+    const {tmpdir}=await import('node:os'),{join}=await import('node:path')
+    const {promisify}=await import('node:util'),{execFile}=await import('node:child_process')
+    const root=await mkdtemp(join(tmpdir(),'arw-local-pty-')),plugin=load()
+    const config={store:{omw:{}},async save(){}}
+    const store=plugin.default.ngModule.providers.find(entry=>entry.useFactory).useFactory(config,{getConfigPath:()=>join(root,'config.yaml')})
+    const workspace=require('../.build/arw-tree/workspace.js').localWorkspace(root)
+    const sent=[],session={open:true,output$:new Subject(),closed$:new Subject(),destroyed$:new Subject()}
+    const terminal={session,input$:new Subject(),sessionChanged$:new Subject(),destroyed$:new Subject(),
+        sendInput(data){sent.push(data);session.output$.next('from original shell\r\n')}}
+    const tree=new plugin.TreeComponent({current:new BehaviorSubject(null)},{},{},{},{},{},{},store,undefined,config)
+    const env={...process.env,TABBY_CONFIG_DIRECTORY:root}
+    delete env.ARW_CONFIG
+    const cli=(...args)=>promisify(execFile)(process.execPath,[cliEntry,...args],{env,cwd:root})
+    try{
+        tree.selection={terminal,workspace,hint:''}
+        await store.add(workspace,root)
+        await tree.toggleTerminalMode()
+        assert.equal(tree.terminalMode,true)
+        assert.equal(tree.projects.length,0)
+        const [target]=JSON.parse((await cli('workspaces')).stdout).workspaces
+        assert.match(target.workspaceId,/^terminal:/)
+        env.ARW_SESSION_WORKSPACE_ID=target.workspaceId
+        const result=await cli('exec','pwd').catch(error=>error)
+        assert.equal(JSON.parse(result.stdout).stdout,'from original shell\n')
+        assert.equal(JSON.parse(result.stdout).completionKnown,false)
+        assert.deepEqual(sent,['pwd\r'])
+        await assert.rejects(cli('read','other','--id',target.workspaceId),/Terminal mode uses arw exec/)
+        await tree.toggleTerminalMode()
+        assert.equal(tree.projects.length,1)
+        assert.equal(store.connection(target.workspaceId),undefined)
+        await assert.rejects(cli('exec','pwd'),/unavailable|not connected/i)
+        assert.deepEqual(sent,['pwd\r'])
+        await tree.toggleTerminalMode()
+        session.destroyed$.next()
+        assert.equal(tree.terminalMode,false)
+    }finally{tree.ngOnDestroy();await store.ngOnDestroy();await rm(root,{recursive:true,force:true,maxRetries:5})}
 })

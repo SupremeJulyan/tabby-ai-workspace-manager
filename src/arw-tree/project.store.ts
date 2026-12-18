@@ -1,7 +1,7 @@
 import { cliWorkspaceFiles } from '../arw-cli/workspace-files'
 import { gitRelayOperation } from '../adapters/git-relay-operation'
 import { activityScope } from '../arw-cli/agent-activity'
-import { isTerminalCommandMode, runTerminalCommand } from '../shared/terminal-command'
+import { isTerminalCommandMode, runTerminalCommand, setTerminalCommandMode, terminalCommandTarget } from '../shared/terminal-command'
 import type { BaseTerminalTabComponent } from 'tabby-terminal'
 import { t } from '../shared/i18n'
 import { sftpCopy } from '../adapters/sftp-copy'
@@ -101,6 +101,24 @@ export class ProjectStore {
         this.retries.set(project.id,attempt)
         return attempt
     }
+    async openTerminal(source:BaseTerminalTabComponent<any>,workspace:Workspace,remote?:SSHSession):Promise<void> {
+        const target=terminalCommandTarget(source)
+        if(!target)return
+        const session=source.session
+        const stop=()=>{if(!target.signal.aborted)setTerminalCommandMode(source,false)}
+        const closed=session?.destroyed$?.subscribe(stop)
+        const detached=source.destroyed$?.subscribe(stop)
+        const changed=source.sessionChanged$?.subscribe(()=>{if(source.session!==session)stop()})
+        target.signal.addEventListener('abort',()=>{
+            closed?.unsubscribe();detached?.unsubscribe();changed?.unsubscribe()
+            void this.close(target.id,undefined,true).finally(()=>this.states.delete(target.id)).catch(()=>undefined)
+        },{once:true})
+        const project={id:target.id,name:workspace.name,root:workspace.root}
+        try{
+            await this.open(project,{...workspace,id:target.id},remote,source,true)
+            if(source.session!==session||!session?.open||!this.connection(target.id,source))stop()
+        }catch(error){stop();throw error}
+    }
     openTransient(project:ArwProject,workspace:Workspace,remote:SSHSession,source?:object):Promise<void> {
         return this.open(project,workspace,remote,source,true)
     }
@@ -118,7 +136,9 @@ export class ProjectStore {
     private async openOnce (project: ArwProject, workspace: Workspace, remote?: SSHSession, source?: object,transient=false): Promise<void> {
         const saved=()=>Object.values(this.store.projects ?? {}).some(projects=>Array.isArray(projects)&&projects.some(entry=>entry.id===project.id))
         if (this.disposed || !transient&&!saved()) return
-        if (workspace.kind === 'local') { await this.close(project.id); return }
+        const terminal=transient&&project.id.startsWith('terminal:')
+        if(terminal&&(!source||terminalCommandTarget(source)?.id!==project.id))return
+        if (workspace.kind === 'local'&&!terminal) { await this.close(project.id); return }
         const current=this.forwards.get(project.id)
         const ownerCurrent=!current?.source||!('sshSession' in current.source)||current.source.sshSession===current.remote
         if (current && (remote
@@ -134,7 +154,7 @@ export class ProjectStore {
         const entry:ProjectForwarding={remote,client:remote?.ssh,source,retained:false,ready:Promise.resolve(),server:new ForwardingServer({
             activityScope:remote&&source?activityScope(source):undefined,
             workspace:{id:project.id,root:workspace.root,host:workspace.host},
-            terminalOnly:()=>Boolean(source&&isTerminalCommandMode(source)),
+            terminalOnly:()=>terminal||Boolean(source&&isTerminalCommandMode(source)),
             onRequestFinished:(operation,error)=>{
                 if(this.forwards.get(project.id)!==entry||this.disposed)return
                 this.setState(project.id,error===undefined?'forwarding':'error',operation,error)
@@ -146,7 +166,12 @@ export class ProjectStore {
             readRange:workspace.readByteRange?((path,offset,length,signal)=>workspace.readByteRange!(path,offset,length,signal)):undefined,
             read:async(path,signal)=>{signal.throwIfAborted();return {path,...await cliFiles.read(path,signal)}},
             write:async(path,content,signal,expectedHash)=>{signal.throwIfAborted();return {path,...await cliFiles.write(path,content,expectedHash,signal)}},
-            run:(command,signal,options)=>source&&isTerminalCommandMode(source)?runTerminalCommand(source as BaseTerminalTabComponent<any>,workspace.root,command,signal,options?.maxBytes):workspace.run(command,signal,options),
+            run:(command,signal,options)=>{
+                if(terminal&&(!source||terminalCommandTarget(source)?.id!==project.id))throw new Error('Terminal mode stopped')
+                return source&&isTerminalCommandMode(source)
+                    ?runTerminalCommand(source as BaseTerminalTabComponent<any>,terminal?null:workspace.root,command,signal,options?.maxBytes)
+                    :workspace.run(command,signal,options)
+            },
             validateCommand:workspace.validateCommand?.bind(workspace),
         }, this.catalogFile ? join(dirname(this.catalogFile), 'audit.jsonl') : undefined)}
         this.forwards.set(project.id,entry)

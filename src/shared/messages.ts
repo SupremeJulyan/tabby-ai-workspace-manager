@@ -603,7 +603,7 @@ export const englishMessages: Record<string,string> = {
     "移除工作区": "Remove workspace",
     "移除工作区：": "Remove workspace: ",
     "终端模式：不能添加工作区": "Terminal mode: adding workspaces is disabled",
-    "点击顶部 + 保存当前目录": "Click + to save the current directory",
+    "点击路径旁的 ↑ 保存当前目录": "Click ↑ beside the path to save this directory",
     "当前目录": "Current directory",
     "进入目录": "Open directory",
     "工作区视图": "Workspace views",
