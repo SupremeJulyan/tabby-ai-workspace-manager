@@ -103,7 +103,7 @@ _arw_read_path=\${_arw_read_path%?}
                 }
                 throw new CommandPathError('PATH_RESOLUTION_FAILED', path, operation, 'Check directory components, links and remote realpath support.')
             }
-            throw new RemotePathError('Cannot resolve remote path. Check path existence, permissions and realpath support.')
+            throw new RemotePathError('Cannot safely resolve remote path. Check path existence, permissions and realpath support.')
         }
         const lines = result.stdout.replace(/\n$/, '').split('\n')
         if (lines.length !== 2 || lines.some(line => !posix.isAbsolute(line) || /[\x00-\x1f\x7f]/.test(line))) throw new RemotePathError('Invalid remote realpath response')

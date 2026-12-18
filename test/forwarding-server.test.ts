@@ -29,8 +29,8 @@ test('CLI endpoint authenticates, enforces workspace identity and handles CLI re
     },
     async run(command, signal) {
       commandSignal = signal;
-      const stdout = command.startsWith('test ! -L') || command.startsWith('realpath')
-        ? `/project\n/project${command.includes('/file')?'/file':''}\n`
+      const stdout = command.includes('realpath')
+        ? `/project\n${command.includes('/project/file') ? '/project/file' : '/project'}\n`
         : command.startsWith('if test -f') ? String(Buffer.byteLength(files.get('file') ?? '')) : command;
       return { stdout, stderr: '', exitCode: command === 'fail' ? 7 : 0 };
     }

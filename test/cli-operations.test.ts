@@ -55,7 +55,7 @@ test('CLI uses its exact directory binding, not inherited environment or parent 
   for(const id of ['one','two']){
     const server=new ForwardingServer({workspace:{id,root:`/projects/${id}`,host:'fixture'},terminalOnly:()=>terminalMode,
       list:async()=>({entries:[]}),read:async()=>({content:id,hash:id}),write:async(_path,content)=>({content,hash:id}),
-      run:async command=>({stdout:command.startsWith('test ! -L')||command.startsWith('realpath') ? `/projects/${id}\n/projects/${id}${command.includes('/file')?'/file':''}\n` : command.startsWith('if test -f')?'0':id,stderr:'',exitCode:0})});
+      run:async command=>({stdout:command.includes('realpath') ? `/projects/${id}\n${command.includes('/file')?`/projects/${id}/file`:`/projects/${id}`}\n` : command.startsWith('if test -f')?'0':id,stderr:'',exitCode:0})});
     servers.push(server);await server.start();
     const config=join(root,`${id}.json`);await writeFile(config,JSON.stringify(server.connection));
     unregister.push(await registerActiveWorkspace(join(root,'omw','workspaces.json'),{workspaceId:id,workspaceRoot:`/projects/${id}`,name:id,host:'fixture',port:2222,user:'alice',status:'forwarded',configPath:config}));

@@ -47,6 +47,13 @@ function fixture(initial: Record<string, string | Buffer> = {}, directories: str
         return ok();
       }
       const paths = [...command.matchAll(/'(\/workspace[^']*)'/g)].map(match => match[1]);
+      if (command.includes('realpath') && !command.includes(' mv ')) {
+        const resolutions = [...command.matchAll(/realpath -([em]) -- '([^']+)'/g)];
+        const mutable = resolutions.at(-1);
+        const target = mutable ? mutable[2] : (paths.find(path => path !== root) ?? root);
+        if (mutable?.[1] === 'e' && !exists(target) && !dirs.has(target)) return fail();
+        return ok(`${root}\n${target}\n`);
+      }
       const resolve = /&& realpath -([em]) -- '([^']+)'$/.exec(command);
       if (resolve) {
         const [, mode, target] = resolve;

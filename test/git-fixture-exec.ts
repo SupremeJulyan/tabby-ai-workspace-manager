@@ -25,6 +25,7 @@ export function execGitFixture(command: string, args: string[], options: { cwd?:
     args, {
       ...options, encoding: 'utf8',
       // Git objects and working copies in these fixtures use LF on every host.
-      env: { ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'false' }
+      env: { ...process.env, GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'false',
+        GIT_CONFIG_KEY_1: 'safe.bareRepository', GIT_CONFIG_VALUE_1: 'all' }
     });
 }

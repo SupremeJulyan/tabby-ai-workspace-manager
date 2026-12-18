@@ -184,7 +184,8 @@ export function localGitRunner(executable = 'git', log?: (message: string) => vo
     const started = performance.now();
     const result = await executeCaptured({
       command: executable, args,
-      env: { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' }
+      env: { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never',
+        GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.bareRepository', GIT_CONFIG_VALUE_0: 'all' }
     }, signal, 1024 * 1024, report ? {
       stderr: chunk => {
         const line = chunk.split(/[\r\n]/).map(value => value.trim()).filter(Boolean).at(-1);
