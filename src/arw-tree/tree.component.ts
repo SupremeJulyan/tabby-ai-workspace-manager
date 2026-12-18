@@ -324,6 +324,11 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         return this.directoryCaretAtEnd&&candidate?.toLocaleLowerCase().startsWith(this.directoryInput.toLocaleLowerCase())
             ? candidate.slice(this.directoryInput.length) : ''
     }
+    focusDirectoryInput (input: HTMLInputElement): void {
+        input.setSelectionRange(input.value.length,input.value.length)
+        input.scrollLeft=input.scrollWidth
+        this.syncDirectoryCaret(input)
+    }
     syncDirectoryCaret (input: HTMLInputElement): void {
         this.directoryInputScroll=input.scrollLeft
         this.directoryCaretAtEnd=input.selectionStart===input.value.length&&input.selectionEnd===input.value.length

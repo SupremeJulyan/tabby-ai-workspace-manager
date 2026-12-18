@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { scaleTypography, terminalFont } from '../src/arw-tree/fonts'
-import { TREE_STYLES } from '../src/arw-tree/tree.view'
+import { TREE_STYLES, TREE_TEMPLATE } from '../src/arw-tree/tree.view'
 import { EDITOR_TEMPLATE, EDITOR_STYLES } from '../src/arw-tree/editor.view'
 import { PREVIEW_TEMPLATE, PREVIEW_STYLES } from '../src/arw-tree/preview.view'
 
@@ -49,6 +49,14 @@ test('directory input and actions align with the indented workspace rows',()=>{
     assert.match(TREE_STYLES,/\.saved-workspaces\{[^}]*margin:0 10px 8px/)
     assert.match(TREE_STYLES,/\.project-row\{[^}]*gap:3px;[^}]*margin-left:12px/)
     assert.match(TREE_STYLES,/\.current-directory\{[^}]*gap:3px;[^}]*margin:0 10px 8px 22px/)
+    assert.match(TREE_TEMPLATE,/<bdi dir="ltr">\{\{directoryInput\}\}<\/bdi>/)
+    assert.match(TREE_STYLES,/\.directory-display\{direction:rtl;[^}]*text-overflow:ellipsis/)
+    assert.match(TREE_STYLES,/\.current-directory-path:focus \+ \.directory-display\{display:none\}/)
+    assert.match(TREE_TEMPLATE,/\(focus\)="focusDirectoryInput\(directoryBox\)"/)
+    assert.match(TREE_TEMPLATE,/\(click\)="syncDirectoryCaret\(directoryBox\)"/)
+    const toolbar=TREE_TEMPLATE.slice(TREE_TEMPLATE.indexOf('class="current-directory"'),TREE_TEMPLATE.indexOf('<nav'))
+    assert.match(toolbar,/\(click\)="navigateDirectory\(\)".*进入目录.*<svg.*\n.*fa-arrow-up/)
+    assert.match(toolbar,/\(click\)="copyDirectory\(\)" \[title\]="'复制路径' \| arwTranslate"/)
     assert.match(TREE_STYLES,/\.project-row>\.project-ai,\.project-row>\.icon-button,\.current-directory>\.icon-button\{flex:0 0 max\(26px/)
 })
 
