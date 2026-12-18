@@ -11,10 +11,6 @@ import { redactSensitiveText } from '../shared/redact'
 import { ProjectStore } from './project.store'
 import { REMOTE_HOSTS_STYLES, REMOTE_HOSTS_TEMPLATE } from './remote-hosts.view'
 
-function validDirectory (path: unknown): path is string {
-    return typeof path === 'string' && path.startsWith('/') && !/[\x00-\x1f\x7f]/.test(path)
-}
-
 function readPreference (key: string): unknown {
     try { return JSON.parse(localStorage.getItem('arw.hosts.' + key) ?? 'null') } catch { return null }
 }
@@ -37,8 +33,6 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
     busy = false
     error = ''
     readonly expandedHosts = new Set<string>()
-    readonly expandedLogins = new Set<string>()
-    readonly history = new Map<string, string[]>()
     readonly status = new Map<string, string>()
     activeKey?: string
     private revision = 0
@@ -204,29 +198,4 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
         })
     }
 
-    recent (key: string): string[] {
-        if (!this.history.has(key)) {
-            const paths = readPreference(key)
-            this.history.set(key, Array.isArray(paths) ? paths.filter(validDirectory).slice(0, 10) : [])
-        }
-        return this.history.get(key)!
-    }
-
-    rememberDirectory (profile: SSHProfile, path: string): void {
-        if (profile?.type !== 'ssh' || !profile.id || !validDirectory(path)) return
-        const key = loginKey(profile)
-        const previous = this.recent(key)
-        if (previous[0] === path) return
-        const paths = [path, ...previous.filter(other => other !== path)].slice(0, 10)
-        this.history.set(key, paths)
-        savePreference(key, paths)
-        this.scheduleRender()
-    }
-
-    forget (login: RemoteLogin, path: string): void {
-        const paths = this.recent(login.key).filter(other => other !== path)
-        this.history.set(login.key, paths)
-        savePreference(login.key, paths)
-        this.scheduleRender()
-    }
 }

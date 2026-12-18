@@ -1,5 +1,7 @@
 /** English translations keyed by the original Chinese UI text. */
 export const englishMessages: Record<string,string> = {
+    "AI 远程工作区": "AI Remote Workspace",
+    "AI 本地工作区": "AI Local Workspace",
     "远程主机配置": "Remote Hosts",
     "尚未配置远程主机。": "No remote hosts configured.",
     "新增主机配置": "Add host",
@@ -14,7 +16,6 @@ export const englishMessages: Record<string,string> = {
     "删除配置": "Delete profile",
     "打开远程目录": "Open remote directory",
     "打开远程终端": "Open remote terminal",
-    "移除历史记录": "Remove from history",
     "登录时询问": "Ask on login",
     "已连接": "Connected",
     "未连接": "Disconnected",

@@ -37,10 +37,6 @@ export const REMOTE_HOSTS_TEMPLATE = `
     <div class="children" *ngIf="expandedHosts.has(host.host)">
       <div *ngFor="let login of host.logins; trackBy: trackLogin">
         <div class="host-row" [class.active]="activeKey === login.key">
-          <button class="expander" [disabled]="!recent(login.key).length" (click)="toggle(expandedLogins, login.key)"
-            [attr.aria-expanded]="expandedLogins.has(login.key)" [attr.aria-label]="login.name">
-            <i *ngIf="recent(login.key).length" class="chevron fas" [class.fa-chevron-down]="expandedLogins.has(login.key)" [class.fa-chevron-right]="!expandedLogins.has(login.key)"></i>
-          </button>
           <button class="entry" (click)="connect(login)" (contextmenu)="!login.readOnly && loginMenu($event, login)" [title]="description(login)">
             <i class="far fa-user" [class.online]="showStatus && status.has(login.key)"></i>
             <span class="label">{{login.user || ('登录时询问' | arwTranslate)}}{{login.port === 22 ? '' : ':' + login.port}}</span>
@@ -51,14 +47,6 @@ export const REMOTE_HOSTS_TEMPLATE = `
             <ng-container *ngIf="!login.readOnly">
               <button class="tool remove" [disabled]="busy" (click)="manage(login,'deleteProfile')" [title]="'删除配置' | arwTranslate" [attr.aria-label]="'删除配置' | arwTranslate"><i class="far fa-trash-alt"></i></button>
             </ng-container>
-          </div>
-        </div>
-        <div class="children" *ngIf="expandedLogins.has(login.key)">
-          <div class="host-row" *ngFor="let path of recent(login.key)">
-            <button class="entry directory" [disabled]="busy" (click)="connect(login,path)" [title]="path"><i class="far fa-folder"></i><span class="label">{{path}}</span></button>
-            <div class="actions">
-              <button class="tool remove" (click)="forget(login,path)" [title]="'移除历史记录' | arwTranslate" [attr.aria-label]="'移除历史记录' | arwTranslate"><i class="fas fa-times"></i></button>
-            </div>
           </div>
         </div>
       </div>
@@ -99,7 +87,6 @@ small{flex:0 2 auto}
 .state{margin-left:auto;padding-right:3px}
 .online{color:color-mix(in srgb,#48b56a 65%,var(--theme-fg,#d8dde7))}
 .state.failed{color:#ec9b8c}
-.directory{padding-left:14px}
 .directory i{color:#dfbd79}
 .actions{flex:none}
 .host-row:not(:hover):not(:focus-within) .actions{width:0;opacity:0;overflow:hidden}

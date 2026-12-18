@@ -11,7 +11,7 @@ import { FileSelection } from './file-selection'
 import { topLevelItems, moveWorkspaceItem, deleteWorkspaceItem, renamedPath, createWorkspaceItem } from './workspace-file-actions'
 import { copyWorkspaceItem, copiedWorkspaceItem, pasteWorkspaceItem, canPasteWorkspaceItem } from './workspace-copy'
 import { t } from '../shared/i18n'
-import { AfterViewInit, ChangeDetectorRef, Component, OnDestroy, ViewChild } from '@angular/core'
+import { AfterViewInit, ChangeDetectorRef, Component, OnDestroy } from '@angular/core'
 import { AppService, ConfigService, NotificationsService, PlatformService, ProfilesService, SplitTabComponent, TabsService } from 'tabby-core'
 import { BaseTerminalTabComponent } from 'tabby-terminal'
 import { Subscription } from 'rxjs'
@@ -45,7 +45,6 @@ import { ArwProject, ProjectStore } from './project.store'
 import { aiName, configuredAiCommands } from '../arw-ai-cli/ai-command'
 
 import { TREE_TEMPLATE, TREE_STYLES } from './tree.view'
-import { ArwRemoteHostsComponent } from './remote-hosts.component'
 import { addedFilePatch, commitFileDiffs, CommitFileDiff } from './git/diff-model'
 import { agentActivity, AgentActivity, activityScope } from '../arw-cli/agent-activity'
 import { initializeRemoteGit, setupLocalGit, validateGitIdentity, cloneDirectory } from './git/git-bootstrap'
@@ -107,14 +106,6 @@ interface TreeNode extends WorkspaceFile { depth: number; expanded?: boolean; lo
     styles: [TREE_STYLES],
 })
 export class ArwTreeComponent implements AfterViewInit, OnDestroy {
-    @ViewChild(ArwRemoteHostsComponent) private remoteHosts?: ArwRemoteHostsComponent
-
-    private rememberRemoteDirectory (): void {
-        const source = this.source
-        if (source && isSshTab(source) && this.selection?.remote?.open) {
-            this.remoteHosts?.rememberDirectory(source.profile, this.breadcrumb)
-        }
-    }
     readonly fileSelection=new FileSelection()
     fileActionBusy=false
     renamingPath:string|null=null
@@ -1351,7 +1342,6 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             if (version !== this.version) return
             this.directoryListings.set(workspace.root,{expires:Date.now()+5000,files:Promise.resolve(files)})
             this.nodes = files.slice(0,2000).map(file => ({ ...file, depth:0 }))
-            this.rememberRemoteDirectory()
             this.loadProjects(this.selection?.workspace);this.rememberBrowsing()
             if (files.length>2000) this.error = t('此目录超过 2000 项，仅显示前 2000 项')
         } catch (error) {
@@ -1480,7 +1470,6 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             if(version!==this.version || this.browserWorkspace!==workspace) return
             this.nodes = children.slice(0,2000).map(file=>({...file,depth:0}))
             this.relativePath = node.path
-            this.rememberRemoteDirectory()
             this.loadProjects(this.selection?.workspace);this.rememberBrowsing()
             this.resetGitBrowser();this.gitNotice='';this.gitSetupMode=null;this.gitSetupError=''
             this.ensureGitScan()
@@ -1532,7 +1521,6 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             this.nodes = files.slice(0,2000).map(file => ({ ...file, depth:0 }))
             this.error = ''
             this.relativePath = path === '.' ? '' : this.parentPath
-            this.rememberRemoteDirectory()
             this.loadProjects(this.selection?.workspace);this.rememberBrowsing()
             this.resetGitBrowser();this.gitNotice='';this.gitSetupMode=null;this.gitSetupError=''
             this.ensureGitScan()

@@ -154,21 +154,11 @@ test('remote hosts open the exact SSH profile and apply a directory only to the 
     assert.equal(opened.length,2)
 })
 
-test('remote hosts keep the last ten directories per login and ignore late refreshes',async()=>{
-    const {adapter,records,Hosts}=sshProfileFixture()
-    const [group]=await adapter.hosts(),[dev,ops]=group.logins
+test('remote hosts ignore late refreshes',async()=>{
+    const {adapter,Hosts}=sshProfileFixture()
+    const [group]=await adapter.hosts()
     const registry={current:{value:null},connectedSshTabs:[]}
     const view=new Hosts(adapter,{},registry,{},{},{},{},{detectChanges(){}})
-    const profile={...records[1],options:{...records[1].options,user:dev.user,port:dev.port}}
-    for(let i=1;i<=12;i++)view.rememberDirectory(profile,'/project/'+i)
-    view.rememberDirectory(profile,'/project/9')
-    view.rememberDirectory(profile,'invalid')
-    assert.equal(view.recent(dev.key).length,10)
-    assert.equal(view.recent(dev.key)[0],'/project/9')
-    assert.equal(view.recent(dev.key).at(-1),'/project/3')
-    assert.equal(view.recent(ops.key).length,0)
-    view.forget(dev,'/project/9')
-    assert.equal(view.recent(dev.key)[0],'/project/12')
     let finish
     adapter.hosts=()=>new Promise(resolve=>{finish=resolve})
     const pending=view.refresh()
@@ -598,7 +588,7 @@ test('built CommonJS plugin exposes a default NgModule and DI metadata', () => {
     const template=plugin.TreeComponent.component.template
     assert.match(template, /class="brand"[^>]*toggleProjects\(\)/)
     assert.match(template, /aria-controls="arw-saved-workspaces"/)
-    assert.match(template, /class="brand-title">.*AI Remote Workspace/)
+    assert.match(template, /class="brand-title">.*AI 远程工作区/)
     assert.match(template, /class="workspace-icon"/)
     assert.match(template, /button \*ngIf="activeProject===project.id" class="project-ai"/)
     assert.match(template, /class="project-agent" \[value\]="projectAgentId\(project\)"/)
@@ -3216,7 +3206,7 @@ test('local terminals hide activity and remote/local headings follow the selecti
         assert.equal(tree.runningActivities,0)
         const template=plugin.TreeComponent.component.template
         assert.match(template, /\*ngIf="isRemote" \[class.selected\]="mode==='activity'"/)
-        assert.match(template, /isRemote \? 'AI Remote Workspace' : 'AI Local Workspace'/)
+        assert.match(template, /isRemote \? 'AI 远程工作区' : 'AI 本地工作区'/)
         tree.selection={terminal:{},remote:{}}
         tree.setMode('activity')
         assert.equal(tree.mode,'activity')
