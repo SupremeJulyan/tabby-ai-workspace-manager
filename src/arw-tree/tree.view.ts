@@ -30,7 +30,7 @@ export const TREE_TEMPLATE = `
     <div class="directory-display" aria-hidden="true"><bdi dir="ltr">{{directoryInput}}</bdi></div>
     <div *ngIf="directoryGhost" class="directory-ghost" aria-hidden="true"><span [style.transform]="'translateX(-'+directoryInputScroll+'px)'"><span class="directory-ghost-prefix">{{directoryInput}}</span><span>{{directoryGhost}}</span></span></div>
   </div>
-  <button *ngIf="selection?.workspace" class="icon-button" (click)="navigateDirectory()" [title]="'进入目录' | arwTranslate" [attr.aria-label]="'进入目录' | arwTranslate"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v10H4m6-6-6 6 6 6"/></svg></button>
+  <button *ngIf="selection?.workspace" class="icon-button" (click)="navigateDirectory()" [title]="'进入目录' | arwTranslate" [attr.aria-label]="'进入目录' | arwTranslate"><i class="fas fa-arrow-down" aria-hidden="true"></i></button>
   <button *ngIf="selection?.workspace" class="icon-button" [disabled]="!selection?.workspace || loading || terminalMode" (click)="addProject()" [title]="terminalMode ? ('终端模式下不能添加工作区' | arwTranslate) : ('添加当前目录到工作区' | arwTranslate)" [attr.aria-label]="terminalMode ? ('终端模式下不能添加工作区' | arwTranslate) : ('添加当前目录到工作区' | arwTranslate)"><i class="fas fa-arrow-up"></i></button>
   <button *ngIf="selection?.workspace" class="icon-button" (click)="copyDirectory()" [title]="'复制路径' | arwTranslate" [attr.aria-label]="'复制路径' | arwTranslate"><i class="far fa-copy"></i></button>
   <span *ngIf="!selection?.workspace" class="current-directory-path">{{workspaceLabel}}</span>

@@ -55,7 +55,7 @@ test('directory input and actions align with the indented workspace rows',()=>{
     assert.match(TREE_TEMPLATE,/\(focus\)="focusDirectoryInput\(directoryBox\)"/)
     assert.match(TREE_TEMPLATE,/\(click\)="syncDirectoryCaret\(directoryBox\)"/)
     const toolbar=TREE_TEMPLATE.slice(TREE_TEMPLATE.indexOf('class="current-directory"'),TREE_TEMPLATE.indexOf('<nav'))
-    assert.match(toolbar,/\(click\)="navigateDirectory\(\)".*进入目录.*<svg.*\n.*fa-arrow-up/)
+    assert.match(toolbar,/\(click\)="navigateDirectory\(\)".*进入目录.*<i class="fas fa-arrow-down".*\n.*fa-arrow-up/)
     assert.match(toolbar,/\(click\)="copyDirectory\(\)" \[title\]="'复制路径' \| arwTranslate"/)
     assert.match(TREE_STYLES,/\.project-row>\.project-ai,\.project-row>\.icon-button,\.current-directory>\.icon-button\{flex:0 0 max\(26px/)
 })
