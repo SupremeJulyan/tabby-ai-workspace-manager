@@ -62,7 +62,7 @@ header,.host-row,.actions,button{display:flex;align-items:center}
 header{flex:none;padding:6px 12px;gap:1px}
 button{font:inherit;color:inherit;cursor:pointer;min-width:0;gap:6px;padding:0;border:none;border-radius:4px;background:transparent;text-align:left}
 button:focus-visible{outline:1px solid var(--arw-accent);outline-offset:-1px}
-button:disabled{cursor:default;opacity:.5}
+button:disabled{cursor:default;opacity:var(--arw-disabled-opacity,.45)}
 .panel-toggle,.entry{flex:1;min-height:26px;font-size:11px}
 .panel-toggle{gap:8px}
 .panel-toggle .fa-server{width:20px;font-size:14px}

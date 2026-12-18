@@ -48,14 +48,14 @@ function addPaneCloseButton (tab:BaseTabComponent,app:AppService,onError:(error:
     header.className='arw-ai-header'
     header.dataset.arwPaneKind=kind
     // Match the file header typography for both files and AI terminals.
-    Object.assign(header.style,{fontFamily:'var(--bs-body-font-family,sans-serif)',fontSize:'12px',fontWeight:'400',fontStyle:'normal',lineHeight:'var(--arw-line-height,1.45)',letterSpacing:'normal'})
-    Object.assign(header.style,{display:'grid',gridTemplateColumns:'22px minmax(0, 1fr) auto 22px',alignItems:'center',flex:'0 0 30px',minHeight:'30px',gap:'6px',padding:'0 8px',borderBottom:'1px solid #8882',color:'inherit'})
+    Object.assign(header.style,{fontFamily:'var(--arw-font-family,var(--bs-body-font-family,sans-serif))',fontSize:'var(--arw-font-size,14px)',fontWeight:'400',fontStyle:'normal',lineHeight:'var(--arw-line-height,1.45)',letterSpacing:'normal'})
+    Object.assign(header.style,{display:'grid',gridTemplateColumns:'22px minmax(0, 1fr) auto 22px',alignItems:'center',flex:'0 0 30px',minHeight:'30px',gap:'6px',padding:'0 8px',borderBottom:'1px solid var(--arw-border)',color:'inherit'})
     const title=host.ownerDocument.createElement('span')
     if(kind==='ai')titleAiTabs([tab])
     const paneTitle=()=>kind==='ai'?aiPaneTitle(tab):tab.title||tab.customTitle||''
     title.textContent=paneTitle()
     title.title=title.textContent
-    Object.assign(title.style,{fontSize:'12px',opacity:'.75',textAlign:'center',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'})
+    Object.assign(title.style,{fontSize:'inherit',opacity:'var(--arw-subtle-opacity,.75)',textAlign:'center',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'})
     const icon=(path:string)=>{
         const svg=host.ownerDocument.createElementNS('http://www.w3.org/2000/svg','svg')
         for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'14',height:'14',fill:'none',stroke:'currentColor','stroke-width':'1.5','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(key,value)
@@ -67,7 +67,7 @@ function addPaneCloseButton (tab:BaseTabComponent,app:AppService,onError:(error:
     const toggle=host.ownerDocument.createElement('button')
     toggle.type='button';toggle.className='arw-ai-toggle-button'
     const style=host.ownerDocument.createElement('style')
-    style.textContent='.arw-ai-header > button{opacity:.55;transition:opacity .12s,background .12s}.arw-ai-header > button:hover{opacity:1;background:#8882 !important}.arw-ai-header > button:focus-visible{opacity:1;outline:1px solid currentColor;outline-offset:1px}.arw-ai-header > button:disabled{opacity:.22;cursor:default}.arw-ai-header > button:disabled:hover{background:transparent !important}.arw-workspace-hidden,.arw-ai-collapsed,.arw-stacked-hidden{display:none !important}'
+    style.textContent='.arw-ai-header > button{opacity:var(--arw-subtle-opacity,.75);transition:opacity .12s,background .12s}.arw-ai-header > button:hover{opacity:1;background:var(--arw-hover) !important}.arw-ai-header > button:focus-visible{opacity:1;outline:1px solid var(--arw-accent,currentColor);outline-offset:1px}.arw-ai-header > button:disabled{opacity:var(--arw-disabled-opacity,.45);cursor:default}.arw-ai-header > button:disabled:hover{background:transparent !important}.arw-workspace-hidden,.arw-ai-collapsed,.arw-stacked-hidden{display:none !important}'
     const restore=host.ownerDocument.createElement('button')
     restore.type='button';restore.className='arw-ai-expand-button'
     let assigned:BaseTabComponent[]=[]

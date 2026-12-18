@@ -9,7 +9,7 @@ export interface ArwFontConfig {
 const DEFAULT_SIZE = 14
 const MIN_SIZE = 7
 const MAX_SIZE = 32
-const DEFAULT_FONT_SIZE = 12
+const DEFAULT_FONT_SIZE = 14
 
 export function terminalFont (terminal?: ArwFontConfig): {family:string; size:number; height:number} {
     const families = typeof terminal?.font === 'string'
@@ -27,7 +27,7 @@ export function terminalFont (terminal?: ArwFontConfig): {family:string; size:nu
     const paddingHeight = Number.isFinite(linePadding) && linePadding > 0 ? linePadding * 2 / size : 0
     return {
         family: [...new Set(families)].map(font => /^[A-Za-z0-9 _.-]+$/.test(font) ? `"${font}"` : font).join(', '),
-        size: Math.max(MIN_SIZE, size - 2),
+        size,
         height: Math.max(1.1, Math.min(2, Number.isFinite(lineHeight) && lineHeight > 0 ? lineHeight : 1.45 + paddingHeight)),
     }
 }
@@ -38,6 +38,11 @@ export function applyArwFont (host: HTMLElement | undefined, terminal?: ArwFontC
     host.style.setProperty('--arw-font-family', font.family)
     host.style.setProperty('--arw-font-size', `${font.size}px`)
     host.style.setProperty('--arw-line-height', String(font.height))
+    host.style.setProperty('--arw-muted', 'color-mix(in srgb,currentColor 55%,transparent)')
+    host.style.setProperty('--arw-border', 'color-mix(in srgb,currentColor 10%,transparent)')
+    host.style.setProperty('--arw-hover', 'color-mix(in srgb,currentColor 7%,transparent)')
+    host.style.setProperty('--arw-disabled-opacity', '.45')
+    host.style.setProperty('--arw-subtle-opacity', '.75')
 }
 
 function scaledSize (pixels: number): string {
