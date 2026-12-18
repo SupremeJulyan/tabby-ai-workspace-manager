@@ -2,18 +2,18 @@ import { scaleTypography } from './fonts'
 
 export const REMOTE_HOSTS_TEMPLATE = `
 <header (contextmenu)="menu($event)">
-  <button class="panel-toggle" (click)="togglePanel()" [title]="'远程主机配置' | arwTranslate" [attr.aria-expanded]="expanded" aria-controls="arw-host-list">
+  <button class="panel-toggle" (click)="togglePanel()" [title]="'主机列表' | arwTranslate" [attr.aria-expanded]="expanded" aria-controls="arw-host-list">
     <i class="chevron fas" [class.fa-chevron-down]="expanded" [class.fa-chevron-right]="!expanded"></i>
-    <i class="fas fa-server"></i><strong>{{ '远程主机配置' | arwTranslate }}</strong>
+    <i class="fas fa-server"></i><strong>{{ '主机列表' | arwTranslate }}</strong>
   </button>
   <button class="tool" (click)="add()" [disabled]="busy" [title]="'新增主机配置' | arwTranslate" [attr.aria-label]="'新增主机配置' | arwTranslate"><i class="fas fa-plus"></i></button>
   <button class="tool" (click)="refresh()" [disabled]="loading" [title]="'刷新' | arwTranslate" [attr.aria-label]="'刷新' | arwTranslate"><i class="fas fa-sync-alt" [class.spin]="loading"></i></button>
   <button class="tool" (click)="menu($event)" aria-haspopup="menu" [title]="'更多操作' | arwTranslate" [attr.aria-label]="'更多操作' | arwTranslate"><i class="fas fa-ellipsis-h"></i></button>
 </header>
-<div *ngIf="expanded" id="arw-host-list" [attr.aria-busy]="loading" [attr.aria-label]="'远程主机配置' | arwTranslate" role="region">
+<div *ngIf="expanded" id="arw-host-list" [attr.aria-busy]="loading" [attr.aria-label]="'主机列表' | arwTranslate" role="region">
   <div *ngIf="error" class="host-error" role="alert">{{error}}</div>
   <div *ngIf="!hosts.length && !loading" class="empty">
-    <div *ngIf="!error">{{ '尚未配置远程主机。' | arwTranslate }}</div>
+    <div *ngIf="!error">{{ '尚未配置主机。' | arwTranslate }}</div>
     <button (click)="add()" [disabled]="busy">{{ '新增主机配置' | arwTranslate }}</button>
     <button (click)="openSettings()">{{ '打开配置' | arwTranslate }}</button>
   </div>
@@ -23,7 +23,7 @@ export const REMOTE_HOSTS_TEMPLATE = `
         <i class="chevron fas" [class.fa-chevron-down]="expandedHosts.has(host.host)" [class.fa-chevron-right]="!expandedHosts.has(host.host)"></i>
       </button>
       <button class="entry" (click)="toggle(expandedHosts, host.host)" [title]="host.host">
-        <i class="fas fa-server" [class.online]="showStatus && connected(host)"></i>
+        <i [class]="host.local ? 'fas fa-desktop' : 'fas fa-server'" [class.online]="showStatus && connected(host)"></i>
         <span class="label">{{host.logins.length === 1 ? host.logins[0].name || host.host : host.host}}</span>
         <small *ngIf="host.logins.length === 1 && host.logins[0].name && !host.logins[0].name.includes(host.host)">{{host.host}}</small>
         <small *ngIf="host.logins.length > 1">{{host.logins.length}}</small>

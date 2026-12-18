@@ -5,6 +5,7 @@ import type { ProfilesSettingsTabComponent } from 'tabby-settings/typings/compon
 import type { SSHProfile } from 'tabby-ssh'
 import { t } from '../shared/i18n'
 import { restoredWorkspaceProfile } from '../shared/workspace-recovery'
+import { userInfo } from 'node:os'
 
 export interface RemoteLogin {
     id: string
@@ -14,11 +15,17 @@ export interface RemoteLogin {
     user: string
     readOnly: boolean
     key: string
+    local?: boolean
 }
 
 export interface RemoteHost {
     host: string
     logins: RemoteLogin[]
+    local?: boolean
+}
+
+export function localLoginKey (user: string): string {
+    return JSON.stringify(['local', user])
 }
 
 export function loginKey (profile: PartialProfile<SSHProfile>): string {
@@ -45,6 +52,17 @@ export class TabbySshProfiles {
 
     async hosts (): Promise<RemoteHost[]> {
         const groups = new Map<string, RemoteHost>()
+        let localUser = ''
+        try { localUser = userInfo().username } catch {
+            localUser = process.env.USER || process.env.USERNAME || ''
+        }
+        localUser = localUser.trim() || t('登录时询问')
+        const local: RemoteHost = {
+            host: t('本机'),
+            local: true,
+            logins: [{ id: 'local', name: t('本机登录账号'), host: 'localhost', port: 22, user: localUser,
+                readOnly: true, key: localLoginKey(localUser), local: true }],
+        }
         for (const profile of await this.list()) {
             if (profile.isTemplate || !profile.id) continue
             const resolved = this.profiles.getConfigProxyForProfile<SSHProfile>(profile)
@@ -57,7 +75,7 @@ export class TabbySshProfiles {
             })
             groups.set(host, group)
         }
-        return [...groups.values()]
+        return [local, ...groups.values()]
     }
 
     openSettings (): void {
@@ -103,6 +121,14 @@ export class TabbySshProfiles {
         return profile
     }
 
+    async connectLocal (_login: RemoteLogin): Promise<void> {
+        const profiles = await this.profiles.getProfiles({ includeBuiltin: true, clone: true })
+        const local = profiles.find(profile => profile.type === 'local' && !profile.isTemplate)
+            ?? profiles.find(profile => profile.type === 'local')
+        if (!local) throw new Error(t('找不到本地终端配置'))
+        if (!await this.profiles.openNewTabForProfile(local)) throw new Error(t('无法创建工作区终端'))
+    }
+
     async manage (login: RemoteLogin, action: 'editProfile'|'deleteProfile'): Promise<void> {
         const profile = await this.resolve(login)
         if (profile.isBuiltin) throw new Error(t('导入的 SSH 配置为只读'))
@@ -129,6 +155,10 @@ export class TabbySshProfiles {
     }
 
     async connect (login: RemoteLogin, directory?: string): Promise<void> {
+        if (login.local) {
+            await this.connectLocal(login)
+            return
+        }
         const profile = await this.resolve(login)
         if (directory === undefined) {
             if (!await this.profiles.openNewTabForProfile(profile)) throw new Error(t('无法创建工作区终端'))

@@ -106,8 +106,11 @@ function sshProfileFixture() {
 
 test('remote hosts group Tabby SSH logins by address and use native profile dialogs without reloading profiles on add',async()=>{
     const fixture=sshProfileFixture(),{adapter,calls,records}=fixture,original=structuredClone(records)
-    const hosts=await adapter.hosts(),[server,gateway]=hosts
-    assert.deepEqual(Array.from(hosts,h=>h.host),['server','gateway'])
+    const hosts=await adapter.hosts(),[local,server,gateway]=hosts
+    assert.deepEqual(Array.from(hosts,h=>h.host),['本机','server','gateway'])
+    assert.equal(local.local,true)
+    assert.equal(local.logins[0].local,true)
+    assert.ok(local.logins[0].user)
     assert.deepEqual(Array.from(server.logins,p=>[p.user,p.port,p.readOnly]),[['default',22,false],['ops',2222,false],['external',22,true]])
     assert.doesNotMatch(JSON.stringify(hosts),/never-display/)
     const loadedProfileReads=fixture.profileReads
@@ -127,7 +130,7 @@ test('remote hosts group Tabby SSH logins by address and use native profile dial
 })
 
 test('host removal honors cancellation and deletes only the listed editable SSH accounts',async()=>{
-    const {adapter,calls,platform,records}=sshProfileFixture(),[server]=await adapter.hosts()
+    const {adapter,calls,platform,records}=sshProfileFixture(),[,server]=await adapter.hosts()
     await adapter.removeHost(server)
     assert.deepEqual(calls,[])
     platform.response=0
@@ -140,7 +143,7 @@ test('host removal honors cancellation and deletes only the listed editable SSH 
 
 test('remote hosts open the exact SSH profile and apply a directory only to the new tab',async()=>{
     const {adapter,records,opened}=sshProfileFixture(),original=structuredClone(records)
-    const [server]=await adapter.hosts(),[dev,ops]=server.logins
+    const [,server]=await adapter.hosts(),[dev,ops]=server.logins
     await adapter.connect(ops)
     assert.deepEqual(opened[0],records[2])
     await adapter.connect(dev,'/home/my project')
@@ -156,7 +159,7 @@ test('remote hosts open the exact SSH profile and apply a directory only to the 
 
 test('remote hosts ignore late refreshes',async()=>{
     const {adapter,Hosts}=sshProfileFixture()
-    const [group]=await adapter.hosts()
+    const [,group]=await adapter.hosts()
     const registry={current:{value:null},connectedSshTabs:[]}
     const view=new Hosts(adapter,{},registry,{},{},{},{},{detectChanges(){}})
     let finish

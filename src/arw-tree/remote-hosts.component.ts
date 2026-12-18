@@ -60,6 +60,13 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
         const selection = this.registry.current.value
         const active = selection?.sourceTerminal ?? selection?.terminal
         this.activeKey = undefined
+        if (selection?.workspace?.kind === 'local') {
+            const local = this.hosts.find(host => host.local)
+            if (local?.logins[0]) {
+                this.activeKey = local.logins[0].key
+                this.status.set(local.logins[0].key, '已连接')
+            }
+        }
         for (const tab of this.registry.connectedSshTabs) {
             const key = loginKey(tab.profile)
             if (tab === active) this.activeKey = key
@@ -90,6 +97,8 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
         try {
             const hosts = await this.ssh.hosts()
             if (revision !== this.revision) return
+            const local = hosts.find(host => host.local)
+            if (local) this.expandedHosts.add(local.host)
             this.hosts = hosts
             this.updateStatus()
         } catch (error) {
@@ -143,7 +152,7 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
         this.busy = true
         this.scheduleRender()
         try { await operation() }
-        catch (error) { this.notifications.error(t('远程主机配置'), redactSensitiveText(String(error))) }
+        catch (error) { this.notifications.error(t('主机列表'), redactSensitiveText(String(error))) }
         finally {
             this.busy = false
             this.scheduleRender()
@@ -171,6 +180,24 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
 
     connect (login: RemoteLogin, directory?: string): Promise<void> {
         return this.perform(async () => {
+            if (login.local) {
+                const active = this.app.activeTab
+                const tabs = this.app.tabs ?? []
+                const ordered = active ? [active, ...tabs.filter(tab => tab !== active)] : tabs
+                for (const top of ordered) {
+                    const split = top as SplitTabComponent
+                    const panes = split.getAllTabs?.() ?? [top]
+                    const target = panes.find(tab => !isAiPane(tab) && !isSshTab(tab) && (tab as any).profile?.type === 'local')
+                    if (!target) continue
+                    this.app.selectTab(top)
+                    if (target !== top) {
+                        split.focus(target)
+                    }
+                    return
+                }
+                await this.ssh.connectLocal(login)
+                return
+            }
             const active = this.app.activeTab
             const tabs = this.app.tabs ?? []
             const ordered = active ? [active, ...tabs.filter(tab => tab !== active)] : tabs
