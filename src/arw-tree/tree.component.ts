@@ -1262,7 +1262,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     gitSetupProgress=''
     private gitSetupController?:AbortController
     get canSetupGit ():boolean {
-        return this.gitScanCompleted&&this.gitScope===this.currentGitScope()&&!this.gitLoading&&!this.error&&!this.repositories.length&&(this.currentDirectoryWorkspace()?.kind==='local'||this.canForward)
+        return this.gitScanCompleted&&this.gitScope===this.currentGitScope()&&!this.gitLoading&&!this.error&&(this.currentDirectoryWorkspace()?.kind==='local'||this.canForward)
     }
     openGitSetup (mode:'init'|'clone'):void {
         if(!this.canSetupGit||this.gitSetupBusy)return
