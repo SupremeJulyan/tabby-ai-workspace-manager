@@ -9,7 +9,7 @@ export interface ArwFontConfig {
 const DEFAULT_SIZE = 14
 const MIN_SIZE = 7
 const MAX_SIZE = 32
-const DEFAULT_FONT_SIZE = 14
+const TYPOGRAPHY_BASE_SIZE = 12
 
 export function terminalFont (terminal?: ArwFontConfig): {family:string; size:number; height:number} {
     const families = typeof terminal?.font === 'string'
@@ -46,9 +46,9 @@ export function applyArwFont (host: HTMLElement | undefined, terminal?: ArwFontC
 }
 
 function scaledSize (pixels: number): string {
-    const difference = pixels - DEFAULT_FONT_SIZE
-    if (!difference) return `var(--arw-font-size,${DEFAULT_FONT_SIZE}px)`
-    return `calc(var(--arw-font-size,${DEFAULT_FONT_SIZE}px) ${difference > 0 ? '+' : '-'} ${Math.abs(difference)}px)`
+    const difference = pixels - TYPOGRAPHY_BASE_SIZE
+    if (!difference) return `var(--arw-font-size,${DEFAULT_SIZE}px)`
+    return `calc(var(--arw-font-size,${DEFAULT_SIZE}px) ${difference > 0 ? '+' : '-'} ${Math.abs(difference)}px)`
 }
 
 function scaledFamily (family: string): string {
