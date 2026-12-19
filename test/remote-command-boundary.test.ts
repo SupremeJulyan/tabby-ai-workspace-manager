@@ -52,3 +52,15 @@ test('allows commands and explicit write targets that stay inside the workspace'
     );
   }
 });
+
+test('Windows terminal checks drive and UNC workspace boundaries', () => {
+  for (const workspace of ['C:\\Projects\\Example', '\\\\server\\share\\Example']) {
+    for (const command of ['pwd', 'cd src && echo ok > ..\\result', 'cd "' + workspace + '\\src"']) {
+      assert.equal(remoteCommandBoundaryViolation(command, workspace, workspace), undefined, command);
+    }
+    for (const command of ['cd ..', 'echo x > ..\\outside', 'cd D:\\other', 'cd D:other',
+      'cd "' + workspace + '-other"', 'touch \\\\other\\share\\file', 'cd /outside']) {
+      assert.ok(remoteCommandBoundaryViolation(command, workspace, workspace), command);
+    }
+  }
+});

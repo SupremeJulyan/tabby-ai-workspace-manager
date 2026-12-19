@@ -105,12 +105,17 @@ function writeTargets(segment: string): string[] {
   return targets;
 }
 
-function resolveTarget(remoteCwd: string, rawTarget: string): string | undefined {
+function resolveTarget(remoteCwd: string, rawTarget: string, windows: boolean): string | undefined {
   const target = rawTarget.trim();
   if (!target || target === '-' || target.startsWith('&')) return undefined;
-  if (harmlessDeviceTargets.has(target) || /^\/dev\/fd\/\d+$/.test(target)) return undefined;
+  if (!windows && (harmlessDeviceTargets.has(target) || /^\/dev\/fd\/\d+$/.test(target))) return undefined;
   // A dynamic shell destination cannot be proven to stay inside the selected workspace.
   if (target.startsWith('~') || /[$`*?\[]/.test(target)) return target;
+  if (windows) {
+    // Drive-relative paths depend on the shell's per-drive working directory.
+    if (/^[a-z]:(?![\\/])/i.test(target)) return target;
+    return path.win32.resolve(remoteCwd, target);
+  }
   return target.startsWith('/')
     ? path.posix.normalize(target)
     : path.posix.resolve(remoteCwd, target);
@@ -124,8 +129,15 @@ export function remoteCommandBoundaryViolation(
   command: string, workspaceRoot: string, initialCwd: string,
   targets?: RemoteCommandBoundaryViolation[]
 ): RemoteCommandBoundaryViolation | undefined {
-  let currentCwd = path.posix.normalize(initialCwd);
-  if (!isRemotePathInsideRoot(workspaceRoot, currentCwd)) {
+  const windows = /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/i.test(workspaceRoot);
+  const inside = (target: string): boolean => {
+    if (!windows) return isRemotePathInsideRoot(workspaceRoot, target);
+    if (!path.win32.isAbsolute(target)) return false;
+    const relative = path.win32.relative(workspaceRoot, target);
+    return relative !== '..' && !relative.startsWith('..\\') && !path.win32.isAbsolute(relative);
+  };
+  let currentCwd = (windows ? path.win32 : path.posix).normalize(initialCwd);
+  if (!inside(currentCwd)) {
     return { kind: 'working-directory', target: initialCwd };
   }
   for (const segment of shellSegments(command)) {
@@ -135,9 +147,8 @@ export function remoteCommandBoundaryViolation(
     if (commandName === 'cd' || commandName === 'pushd') {
       const requested = positionalArguments(words.slice(commandIndex + 1))[0];
       const resolved = requested && requested !== '-'
-        ? resolveTarget(currentCwd, requested) : requested ?? '~';
-      if (!resolved || !resolved.startsWith('/')
-          || !isRemotePathInsideRoot(workspaceRoot, resolved)) {
+        ? resolveTarget(currentCwd, requested, windows) : requested ?? '~';
+      if (!resolved || !inside(resolved)) {
         return { kind: 'working-directory', target: requested ?? '~' };
       }
       currentCwd = resolved;
@@ -147,9 +158,8 @@ export function remoteCommandBoundaryViolation(
       return { kind: 'working-directory', target: 'popd' };
     }
     for (const rawTarget of writeTargets(segment)) {
-      const resolved = resolveTarget(currentCwd, rawTarget);
-      if (resolved && (!resolved.startsWith('/')
-          || !isRemotePathInsideRoot(workspaceRoot, resolved))) {
+      const resolved = resolveTarget(currentCwd, rawTarget, windows);
+      if (resolved && !inside(resolved)) {
         return { kind: 'write-target', target: rawTarget };
       }
       if (resolved) targets?.push({ kind: 'write-target', target: resolved });
