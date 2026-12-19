@@ -2,7 +2,7 @@
 export const englishMessages: Record<string,string> = {
     "主机列表": "Hosts",
     "本机": "Local",
-    "本机登录账号": "Local account",
+
     "尚未配置主机。": "No hosts configured.",
     "找不到本地终端配置": "Local terminal profile is unavailable",
     "AI 远程工作区": "AI Remote Workspace",

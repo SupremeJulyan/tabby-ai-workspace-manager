@@ -1481,7 +1481,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
                     const imagePaths=this.nodes.filter(entry=>!entry.directory&&previewKind(entry.path)==='image'&&paths.dirname(entry.path)===parent).map(entry=>entry.path)
                     await openFilePane(this.app,{type:ArwPreviewComponent,inputs:{workspace,filePath:node.path,imagePaths}},this.source,this.config?.store.omw?.fileLayout,this.tabs)
                 }else await openFilePane(this.app,{type:ArwEditorComponent,inputs:{
-                    workspace,filePath:node.path,viewOnly:true,renderOnOpen:kind==='markdown'||kind==='csv',
+                    workspace,filePath:node.path,viewOnly:false,renderOnOpen:false,
                 }},this.source,this.config?.store.omw?.fileLayout,this.tabs)
             }catch(error){this.error=redactSensitiveText(error instanceof Error?error.message:String(error));this.render()}
             return

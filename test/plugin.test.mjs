@@ -101,13 +101,16 @@ function sshProfileFixture() {
     const config={store:{profileBlacklist:['hidden']},async save(){calls.push(['save'])}}
     const app={openNewTab:params=>opened.push(params.inputs.profile)}
     const platform={response:1,async showMessageBox(options){assert.equal(options.cancelId,1);return {response:this.response}}}
-    return {adapter:new Adapter(profiles,config,app,platform,injector),calls,records,opened,platform,Hosts,get profileReads(){return profileReads}}
+    const adapter=new Adapter(profiles,config,app,platform,injector)
+    adapter.distributions=async()=>[]
+    return {adapter,calls,records,opened,platform,Hosts,get profileReads(){return profileReads}}
 }
 
 test('remote hosts group Tabby SSH logins by address and use native profile dialogs without reloading profiles on add',async()=>{
     const fixture=sshProfileFixture(),{adapter,calls,records}=fixture,original=structuredClone(records)
     const hosts=await adapter.hosts(),[local,server,gateway]=hosts
     assert.deepEqual(Array.from(hosts,h=>h.host),['本机','server','gateway'])
+    assert.equal(local.logins[0].name,'本机')
     assert.equal(local.local,true)
     assert.equal(local.logins[0].local,true)
     assert.ok(local.logins[0].user)
@@ -3111,7 +3114,7 @@ test('conflict resolution failures retain the draft and ordinary failures never 
     }
 })
 
-test('Markdown opens in preview and edits and renders the unsaved buffer in the same tab',async()=>{
+test('Markdown opens in edit mode and renders the unsaved buffer in the same tab',async()=>{
     const {BehaviorSubject}=await import('rxjs'),plugin=load(),opened=[],writes=[]
     const workspace={id:'markdown',kind:'local',root:'/project',host:'localhost',name:'project',label:'project',
         read:async()=>({content:'# Original',hash:'version'}),write:async(...args)=>{writes.push(args);return {content:args[1],hash:'saved'}},
@@ -3128,8 +3131,7 @@ test('Markdown opens in preview and edits and renders the unsaved buffer in the 
         assert.equal(opened.at(-1).type,plugin.PreviewComponent,'image routing is preserved')
         editor=new plugin.EditorComponent({get:()=>({})});editor.setTitle=()=>{}
         Object.assign(editor,opened[0].inputs);await editor.ngOnInit()
-        assert.equal(editor.readonly,false);assert.equal(editor.viewOnly,true);assert.equal(editor.markdownPreview,true)
-        await editor.toggleContentMode()
+        assert.equal(editor.readonly,false)
         assert.equal(editor.viewOnly,false);assert.equal(editor.markdownPreview,false)
         editor.content='# Unsaved heading\n\n![diagram](diagram.png)\n\n<script>bad()</script>'
         await editor.toggleContentMode()
@@ -4040,4 +4042,44 @@ test('local terminal mode binds arw exec to the source shell and revokes the end
         session.destroyed$.next()
         assert.equal(tree.terminalMode,false)
     }finally{tree.ngOnDestroy();await store.ngOnDestroy();await rm(root,{recursive:true,force:true,maxRetries:5})}
+})
+
+test('local and WSL hosts launch distinct terminals',async()=>{
+    const {adapter,opened}=sshProfileFixture()
+    adapter.distributions=async()=>['Ubuntu','Debian']
+    const [local,ubuntu,debian]=await adapter.hosts()
+    assert.equal(debian.host,'WSL · Debian')
+    await adapter.connect(ubuntu.logins[0])
+    await adapter.connect(local.logins[0])
+    assert.equal(opened[0].options.command,'wsl.exe')
+    assert.equal(opened[0].options.args[1],'Ubuntu')
+    assert.equal(opened[1].id,'local')
+})
+
+test('code highlights in edit and preview without changing source',async()=>{
+    const editor=new (load().EditorComponent)({get:()=>({})})
+    editor.loading=false
+    editor.filePath='example.ts'
+    editor.content='const message = "<script>"'
+    assert.match(editor.syntaxMarkup,/hljs-keyword/)
+    assert.match(editor.syntaxMarkup,/&lt;script&gt;/)
+    await editor.toggleContentMode()
+    assert.equal(editor.viewOnly,true)
+    assert.match(editor.syntaxMarkup,/hljs-string/)
+    assert.equal(editor.content,'const message = "<script>"')
+    editor.content='x'.repeat(100001)
+    assert.equal(editor.syntaxMarkup,'')
+})
+
+test('live Windows WSL launch',{skip:!process.env.ARW_LIVE_WSL},async()=>{
+    const {adapter,opened}=sshProfileFixture()
+    delete adapter.distributions
+    const [local,wsl]=await adapter.hosts()
+    assert.equal(local.logins[0].name,'本机')
+    const login=wsl.logins[0]
+    assert.ok(login.distribution)
+    await adapter.connect(login)
+    const {command,args}=opened[0].options
+    const {execFileSync}=await import('node:child_process')
+    assert.equal(execFileSync(command,[...args,'--exec','printenv','WSL_DISTRO_NAME'],{encoding:'utf8'}).trim(),login.distribution)
 })

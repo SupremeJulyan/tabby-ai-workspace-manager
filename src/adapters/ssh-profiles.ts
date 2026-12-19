@@ -5,6 +5,9 @@ import type { ProfilesSettingsTabComponent } from 'tabby-settings/typings/compon
 import type { SSHProfile } from 'tabby-ssh'
 import { t } from '../shared/i18n'
 import { restoredWorkspaceProfile } from '../shared/workspace-recovery'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { distributionArguments, isWslTerminal } from '../shared/wsl-directory'
 import { userInfo } from 'node:os'
 
 export interface RemoteLogin {
@@ -15,6 +18,7 @@ export interface RemoteLogin {
     user: string
     readOnly: boolean
     key: string
+    distribution?: string
     local?: boolean
 }
 
@@ -22,6 +26,12 @@ export interface RemoteHost {
     host: string
     logins: RemoteLogin[]
     local?: boolean
+}
+
+export function matchesLocal(login: RemoteLogin, terminal: {profile?: any}): boolean {
+    if (!login.local || terminal.profile?.type !== 'local') return false
+    if (!login.distribution) return !isWslTerminal(terminal)
+    return isWslTerminal(terminal) && distributionArguments(terminal)[1]?.toLowerCase() === login.distribution.toLowerCase()
 }
 
 export function localLoginKey (user: string): string {
@@ -50,6 +60,16 @@ export class TabbySshProfiles {
         return sshProfiles
     }
 
+    private async distributions (): Promise<string[]> {
+        if (process.platform !== 'win32') return []
+        try {
+            const { stdout } = await promisify(execFile)('wsl.exe', ['--list', '--quiet'], {
+                encoding: 'utf16le', windowsHide: true, timeout: 5000,
+            })
+            return stdout.split(/\r?\n/).map(name => name.trim()).filter(Boolean)
+        } catch { return [] }
+    }
+
     async hosts (): Promise<RemoteHost[]> {
         const groups = new Map<string, RemoteHost>()
         let localUser = ''
@@ -60,7 +80,7 @@ export class TabbySshProfiles {
         const local: RemoteHost = {
             host: t('本机'),
             local: true,
-            logins: [{ id: 'local', name: t('本机登录账号'), host: 'localhost', port: 22, user: localUser,
+            logins: [{ id: 'local', name: t('本机'), host: 'localhost', port: 22, user: localUser,
                 readOnly: true, key: localLoginKey(localUser), local: true }],
         }
         for (const profile of await this.list()) {
@@ -75,7 +95,14 @@ export class TabbySshProfiles {
             })
             groups.set(host, group)
         }
-        return [local, ...groups.values()]
+        const wsl = (await this.distributions()).map(distribution => {
+            const name = 'WSL · ' + distribution
+            return { host: name, local: true, logins: [{
+                id: 'wsl:' + distribution, name, host: distribution, distribution, port: 22,
+                user: distribution, readOnly: true, key: JSON.stringify(['wsl', distribution]), local: true,
+            }] }
+        })
+        return [local, ...wsl, ...groups.values()]
     }
 
     openSettings (): void {
@@ -121,10 +148,12 @@ export class TabbySshProfiles {
         return profile
     }
 
-    async connectLocal (_login: RemoteLogin): Promise<void> {
+    async connectLocal (login: RemoteLogin): Promise<void> {
         const profiles = await this.profiles.getProfiles({ includeBuiltin: true, clone: true })
-        const local = profiles.find(profile => profile.type === 'local' && !profile.isTemplate)
-            ?? profiles.find(profile => profile.type === 'local')
+        const local = profiles.find(profile => !profile.isTemplate && matchesLocal(login, {profile}))
+            ?? (login.distribution ? {
+                type: 'local', name: login.name, options: {command: 'wsl.exe', args: ['--distribution', login.distribution, '--cd', '~']},
+            } : profiles.find(profile => profile.type === 'local' && profile.isTemplate))
         if (!local) throw new Error(t('找不到本地终端配置'))
         if (!await this.profiles.openNewTabForProfile(local)) throw new Error(t('无法创建工作区终端'))
     }

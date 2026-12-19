@@ -1,3 +1,4 @@
+import hljs from 'highlight.js/lib/common'
 import { optionalSftp } from '../adapters/optional-sftp'
 import { checkFileReadSize, checkFileWriteSize, fileWriteLimit } from '../shared/file-size-policy'
 import { posix } from 'node:path'
@@ -179,6 +180,18 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
             visual.push(String(start+index),...Array.from({length:rows-1},()=>''))
         })
         return visual.join('\n')
+    }
+    private syntaxCache?: {path:string,source:string,html:string}
+    get syntaxMarkup():string {
+        if(this.largeTextFile || this.multiCursorCount>1 || !this.filePath || this.content.length>100000)return ''
+        const source=this.editorText
+        if(this.syntaxCache?.path!==this.filePath || this.syntaxCache.source!==source){
+            const extension=this.filePath.split('.').pop()!.toLowerCase()
+            const language=extension==='tsx'?'typescript':extension
+            const html=hljs.getLanguage(language)?hljs.highlight(source,{language,ignoreIllegals:true}).value:''
+            this.syntaxCache={path:this.filePath,source,html}
+        }
+        return this.syntaxCache.html
     }
     get multiCursorMarkup():string{
         const text=this.editorText,ranges=[...this.multiSelections].sort((a,b)=>a.start-b.start),escape=(value:string)=>value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')

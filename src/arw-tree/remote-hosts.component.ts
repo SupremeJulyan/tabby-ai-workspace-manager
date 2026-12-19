@@ -4,7 +4,7 @@ import { isAiPane } from '../shared/pane-kind'
 import { Subscription } from 'rxjs'
 import { AppService, ConfigService, NotificationsService, PlatformService, SplitTabComponent } from 'tabby-core'
 import type { SSHProfile } from 'tabby-ssh'
-import { loginKey, RemoteHost, RemoteLogin, TabbySshProfiles } from '../adapters/ssh-profiles'
+import { matchesLocal, loginKey, RemoteHost, RemoteLogin, TabbySshProfiles } from '../adapters/ssh-profiles'
 import { WorkspaceRegistry } from '../services/workspace-registry.service'
 import { t } from '../shared/i18n'
 import { redactSensitiveText } from '../shared/redact'
@@ -61,7 +61,7 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
         const active = selection?.sourceTerminal ?? selection?.terminal
         this.activeKey = undefined
         if (selection?.workspace?.kind === 'local') {
-            const local = this.hosts.find(host => host.local)
+            const local = this.hosts.find(host => host.local && (!active || matchesLocal(host.logins[0], active as any)))
             if (local?.logins[0]) {
                 this.activeKey = local.logins[0].key
                 this.status.set(local.logins[0].key, '已连接')
@@ -187,7 +187,7 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
                 for (const top of ordered) {
                     const split = top as SplitTabComponent
                     const panes = split.getAllTabs?.() ?? [top]
-                    const target = panes.find(tab => !isAiPane(tab) && !isSshTab(tab) && (tab as any).profile?.type === 'local')
+                    const target = panes.find(tab => !isAiPane(tab) && !isSshTab(tab) && matchesLocal(login, tab as any))
                     if (!target) continue
                     this.app.selectTab(top)
                     if (target !== top) {

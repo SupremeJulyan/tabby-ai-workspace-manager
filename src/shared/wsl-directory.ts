@@ -11,7 +11,7 @@ export function isWslTerminal(terminal:{profile?:any}):boolean {
     return profile?.type==='local' && /(?:^|[\\/])wsl(?:\.exe)?$/i.test(profile.options?.command??'')
 }
 
-function distributionArguments(terminal:{profile?:any}):string[]{
+export function distributionArguments(terminal:{profile?:any}):string[]{
     const args:string[]=terminal.profile?.options?.args??[]
     const index=args.findIndex(arg=>arg==='-d'||arg==='--distribution')
     const name=index>=0?args[index+1]:args.find(arg=>arg.startsWith('--distribution='))?.slice('--distribution='.length)
