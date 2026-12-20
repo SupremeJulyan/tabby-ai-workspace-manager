@@ -3145,7 +3145,8 @@ test('Markdown opens in edit mode and renders the unsaved buffer in the same tab
         await editor.reloadOpenFile()
         assert.equal(editor.markdownPreview,true);assert.match(editor.markdown,/Refreshed remotely/)
         assert.doesNotMatch(plugin.EditorComponent.component.template,/title\]="\(viewOnly \? '编辑' : '只读'\)|title\]="\(markdownPreview \? '源码' : '预览'\)/)
-        assert.match(plugin.EditorComponent.component.template,/\(dblclick\)="toggleContentMode\(\$event\)"/)
+        assert.doesNotMatch(plugin.EditorComponent.component.template,/dblclick/)
+        assert.match(plugin.EditorComponent.component.template,/class="editor-mode-button".*toggleContentMode\(\).*'编辑' : '预览'/)
         assert.match(plugin.EditorComponent.component.template,/!isDiff && !markdownPreview/)
     }finally{editor?.ngOnDestroy();tree.ngOnDestroy()}
 })
@@ -4056,19 +4057,58 @@ test('local and WSL hosts launch distinct terminals',async()=>{
     assert.equal(opened[1].id,'local')
 })
 
-test('code highlights in edit and preview without changing source',async()=>{
-    const editor=new (load().EditorComponent)({get:()=>({})})
-    editor.loading=false
+test('CodeMirror highlights live code, searches and preserves edits across preview',async()=>{
+    const {Window}=await import('happy-dom')
+    const window=new Window()
+    const {document,navigator,MutationObserver,Node,HTMLElement}=window
+    const plugin=load(undefined,{window,document,navigator,MutationObserver,Node,HTMLElement,
+        getComputedStyle:window.getComputedStyle.bind(window),queueMicrotask})
+    const editor=new plugin.EditorComponent({get:()=>({})})
+    const host=document.createElement('div')
+    document.body.append(host)
     editor.filePath='example.ts'
+    editor.workspace={kind:'local',root:'/project'}
     editor.content='const message = "<script>"'
-    assert.match(editor.syntaxMarkup,/hljs-keyword/)
-    assert.match(editor.syntaxMarkup,/&lt;script&gt;/)
-    await editor.toggleContentMode()
-    assert.equal(editor.viewOnly,true)
-    assert.match(editor.syntaxMarkup,/hljs-string/)
-    assert.equal(editor.content,'const message = "<script>"')
-    editor.content='x'.repeat(100001)
-    assert.equal(editor.syntaxMarkup,'')
+    editor.loading=false
+    try{
+        editor.codeHost={nativeElement:host}
+        const code=editor.code, view=code.view
+        assert.ok(host.querySelector('.cm-content span'))
+        assert.equal(host.querySelector('script'),null)
+        view.dispatch({changes:{from:0,to:5,insert:'let'}})
+        assert.equal(editor.content,'let message = "<script>"')
+        await editor.toggleContentMode()
+        editor.ngAfterViewChecked()
+        assert.equal(view.state.readOnly,true)
+        assert.equal(editor.search.canReplace(),false)
+        assert.equal(view.state.doc.toString(),editor.content)
+        await editor.toggleContentMode()
+        editor.ngAfterViewChecked()
+        editor.search.query='message'
+        editor.search.replacement='greeting'
+        editor.search.replaceAll()
+        assert.equal(view.state.doc.toString(),'let greeting = "<script>"')
+        editor.content='first\nsecond'
+        editor.ngAfterViewChecked()
+        editor.lineJumpInput='2'
+        await editor.jumpToLine()
+        assert.equal(code.selectionStart,6)
+        assert.equal(editor.caretLine,2)
+        editor.softWrap=true
+        editor.ngAfterViewChecked()
+        assert.ok(view.contentDOM.classList.contains('cm-lineWrapping'))
+        const writes=[]
+        editor.workspace.write=async(path,text)=>{writes.push({path,text});return {content:text,hash:'saved'}}
+        editor.lineEnding='CRLF'
+        await editor.save()
+        assert.equal(writes[0].text,'first\r\nsecond')
+        assert.equal(editor.dirty,false)
+        assert.equal(code.selectionStart,6)
+    } finally {
+        editor.ngOnDestroy()
+        assert.equal(host.childElementCount,0)
+        await window.happyDOM.close()
+    }
 })
 
 test('live Windows WSL launch',{skip:!process.env.ARW_LIVE_WSL},async()=>{

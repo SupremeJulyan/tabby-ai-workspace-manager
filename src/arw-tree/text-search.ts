@@ -3,6 +3,14 @@ import { t } from '../shared/i18n'
 export interface FindState {query:string;matchCase:boolean;wholeWord:boolean;regex:boolean;replaceVisible:boolean}
 interface TextMatch {start:number;end:number;value:RegExpExecArray}
 
+interface SearchEditor {
+    readonly value:string
+    readonly selectionStart:number
+    readonly selectionEnd:number
+    focus():void
+    selectRange(from:number,to:number):void
+}
+
 export class TextSearch {
     visible=false
     replaceVisible=false
@@ -17,7 +25,7 @@ export class TextSearch {
     limited=false
     private timer?:ReturnType<typeof setTimeout>
     constructor(private read:()=>string,private write:(text:string)=>void,
-        private target:()=>HTMLTextAreaElement|undefined,private input:()=>HTMLInputElement|undefined,
+        private target:()=>HTMLTextAreaElement|SearchEditor|undefined,private input:()=>HTMLInputElement|undefined,
         public canReplace:()=>boolean,private prepare:()=>void=()=>{},private edit?:()=>void){}
     get state():FindState{return {query:this.query,matchCase:this.matchCase,wholeWord:this.wholeWord,regex:this.regex,replaceVisible:this.replaceVisible}}
     get count():string{return `${this.current+1} / ${this.matches.length}${this.limited?'+':''}`}
@@ -62,6 +70,11 @@ export class TextSearch {
     private select(focus:boolean):void {
         const match=this.matches[this.current],target=this.target()
         if(!match||!target)return
+        if('selectRange' in target){
+            if(focus)target.focus()
+            target.selectRange(match.start,match.end)
+            return
+        }
         if(focus)target.focus({preventScroll:true})
         target.setSelectionRange(match.start,match.end)
         const text=this.read();let line=0

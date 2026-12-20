@@ -47,7 +47,10 @@ For a positional argument starting with a hyphen, quote the separator in PowerSh
 ## File editing and previews
 
 - Browse the file tree with automatic and manual refresh.
-- Edit text with case-sensitive, whole-word, and regular-expression find and replace.
+- Edit with CodeMirror 6 and switch modes with the **Preview / Edit** toolbar button. Double-click to select a word. Includes syntax highlighting, folding, multiple cursors, automatic indentation and regular-expression find and replace.
+- Type or press **Ctrl+Space** for suggestions. Use the arrows to select, **Tab / Enter** to accept and **Esc** to dismiss. Try `log` in JS/TS or `main` in Python. Press **Tab** to move through snippet fields.
+- Suggestions include keywords and words in the current file and other open files in the same workspace. Type `./` or `../` inside quotes for relative paths. Syntax parsing and completion are disabled for files of 1 MiB or more.
+- Use **Ctrl+D** to select the next occurrence, **Alt+Shift+↑/↓** to add a cursor, **Ctrl+/** to toggle comments and **Ctrl+G** to jump to a line.
 - Review external modification conflicts when saving, and keep local edits if a save fails.
 - Drag local files or folders to upload, and right-click remote items to download. Transfers require SFTP.
 - Restore editor, preview, and diff tabs, including unsaved content, with Tabby's tab recovery.

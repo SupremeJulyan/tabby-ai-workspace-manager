@@ -1,12 +1,20 @@
 import type { AppService } from 'tabby-core'
 import type { Workspace } from '../arw-tree/workspace'
 
-export interface OpenedWorkspaceFile {workspace:Workspace;filePath:string;refresh:()=>Promise<void>}
+export interface OpenedWorkspaceFile {workspace:Workspace;filePath:string;text?:()=>string;refresh:()=>Promise<void>}
 const opened=new Set<OpenedWorkspaceFile>()
 
 export function registerOpenedWorkspaceFile(entry:OpenedWorkspaceFile):()=>void {
     opened.add(entry)
     return ()=>{opened.delete(entry)}
+}
+
+export function* openFileTexts(workspace:Workspace,exclude:string):Iterable<string> {
+    for(const file of opened){
+        if(!file.text || file.filePath===exclude || file.workspace.identityKey!==workspace.identityKey ||
+            file.workspace.executionEnvironment!==workspace.executionEnvironment || !sameWorkspace(file.workspace,workspace))continue
+        yield file.text()
+    }
 }
 
 export function sameWorkspace(left:Workspace,right:Workspace):boolean {

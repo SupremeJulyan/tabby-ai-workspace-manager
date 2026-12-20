@@ -27,7 +27,13 @@ await mkdir(new URL('dist/pdf-assets/',import.meta.url),{recursive:true})
 await copyFile(new URL('node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs',import.meta.url),new URL('dist/pdf-assets/pdf.worker.min.mjs',import.meta.url))
 for(const name of ['cmaps','standard_fonts','wasm','iccs'])await cp(new URL(`node_modules/pdfjs-dist/${name}/`,import.meta.url),new URL(`dist/pdf-assets/${name}/`,import.meta.url),{recursive:true})
 await mkdir(new URL('dist/licenses/',import.meta.url),{recursive:true})
-for(const name of ['highlight.js','marked','utif','pako','pdfjs-dist'])await copyFile(new URL(`node_modules/${name}/LICENSE`,import.meta.url),new URL(`dist/licenses/${name}.txt`,import.meta.url))
+for(const name of ['marked','utif','pako','pdfjs-dist'])await copyFile(new URL(`node_modules/${name}/LICENSE`,import.meta.url),new URL(`dist/licenses/${name}.txt`,import.meta.url))
+const editorPackages = new Set(Object.keys(result.metafile.inputs).map(input =>
+    /^node_modules\/((?:@codemirror|@lezer)\/[^/]+|crelt|style-mod|w3c-keyname)\//.exec(input)?.[1]).filter(Boolean))
+for (const name of editorPackages) {
+    const license = new URL(`node_modules/${name}/LICENSE`, import.meta.url)
+    await copyFile(license, new URL(`dist/licenses/${name.replace('/', '-')}.txt`, import.meta.url))
+}
 // A release must not require the workspace's private core package at runtime.
 for (const output of Object.values(result.metafile.outputs)) {
     for (const entry of output.imports) {
@@ -43,7 +49,7 @@ console.log('Built standalone tabby-ai-workspace-manager/dist/index.js')
 
 const notices = 'Bundled ARW code is MIT licensed. Copyright (c) 2026 Julyan. See LICENSE.\n'
     + 'Tabby, Angular, RxJS and russh are host-provided and are not bundled.\n'
-    + 'Highlight.js (BSD-3-Clause). Preview libraries: Marked, UTIF.js and pako (MIT), PDF.js (Apache-2.0). Full licenses: dist/licenses/.\n'
+    + 'CodeMirror and Lezer (MIT). Preview libraries: Marked, UTIF.js and pako (MIT), PDF.js (Apache-2.0). Full licenses: dist/licenses/.\n'
     + 'PDF.js font/CMap/decoder asset notices are retained in dist/pdf-assets/.\n'
 await writeFile(new URL('dist/THIRD_PARTY_LICENSES.txt', import.meta.url), notices)
 await writeFile(new URL('THIRD_PARTY_NOTICES.md', import.meta.url), notices)
