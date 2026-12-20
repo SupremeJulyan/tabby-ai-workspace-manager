@@ -3,7 +3,7 @@ import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutt
     lineNumbers, rectangularSelection, crosshairCursor, highlightSpecialChars } from '@codemirror/view'
 import { addCursorAbove, addCursorBelow, defaultKeymap, history, historyKeymap, indentWithTab, insertTab } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting, HighlightStyle } from '@codemirror/language'
-import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete'
 import { selectNextOccurrence, highlightSelectionMatches } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import { languageExtensions, extraData } from './languages'
@@ -50,6 +50,7 @@ const colors=HighlightStyle.define([
     {tag:tags.strong,fontWeight:'bold'}, {tag:tags.emphasis,fontStyle:'italic'},
     {tag:tags.invalid,textDecoration:'underline wavy #e87764'},
 ])
+const editorCompletionKeymap=completionKeymap.filter(binding=>binding.key!=='Ctrl-Space')
 
 export class CodeEditor {
     readonly view:EditorView
@@ -72,7 +73,8 @@ export class CodeEditor {
         return [EditorState.readOnly.of(this.locked),EditorView.editable.of(!this.locked),
             EditorView.contentAttributes.of(this.locked?{tabindex:'0','aria-readonly':'true'}:{}),
             this.locked||this.large?[]:[
-                autocompletion({activateOnTypingDelay:100,interactionDelay:0,activateOnCompletion:item=>item.type==='folder'}),
+                autocompletion({defaultKeymap:false,activateOnTypingDelay:100,interactionDelay:0,activateOnCompletion:item=>item.type==='folder'}),
+                Prec.highest(keymap.of(editorCompletionKeymap)),
                 extraData(documentWords), extraData(workspaceWords(this.model)), extraData(workspacePaths(this.model)),
                 closeBrackets(), keymap.of(closeBracketsKeymap),
             ]]
