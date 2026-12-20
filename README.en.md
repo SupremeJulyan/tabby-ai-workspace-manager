@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-Manage local, SSH, and WSL workspaces in Tabby with file browsing and editing, rich previews, file transfers, Git operations, and AI terminals.
+Add any local, WSL, or SSH workspace to AI workspaces. AI terminals automatically locate the associated project without manual workspace prompts or installing an AI CLI on the remote host. Manage workspaces in Tabby with file browsing and editing, rich previews, file transfers, and Git operations.
 
 Package: `tabby-ai-workspace-manager` · Version: `0.2.8`
 
@@ -29,9 +29,11 @@ For a positional argument starting with a hyphen, quote the separator in PowerSh
 ## Quick start
 
 1. Open a local or WSL terminal, or connect over SSH; the sidebar shows its workspace.
-2. Browse to your project and click **↑** next to the path to save it.
+2. Browse to your project and click **↑** next to the path to save it as a workspace. Local, WSL, and SSH workspaces can all be added to AI workspaces.
 3. Codex and Claude are provided by default, with their corresponding maximum-permission flags in both startup and recovery commands. The first entry is the default AI for workspaces. Choose a shared launch shell and modify or add entries in **Tabby Settings → AI Workspace Manager**; each AI has a startup command, recovery command, and proxy, and commands may use a PATH name or full path with arguments. A custom AI from the legacy configuration is retained as the first entry.
-4. Select a saved workspace to choose an AI. Workspaces without an explicit choice use the first configured AI; explicit choices are saved per workspace. Click **AI** to launch it.
+4. Select a saved workspace to choose an AI. Workspaces without an explicit choice use the first configured AI; explicit choices are saved per workspace. Click **AI** to launch it, automatically associated with the correct workspace location.
+
+Install and sign in to the AI CLI in the environment that runs it (local or the selected shell/WSL); the SSH host does not need an AI CLI. Remote AI terminals run locally and use ARW to access their bound remote workspace, with no manual workspace prompt or remote-path setup.
 
 ## Workspace management
 
@@ -48,7 +50,7 @@ For a positional argument starting with a hyphen, quote the separator in PowerSh
 
 - Browse the file tree with automatic and manual refresh.
 - Edit with CodeMirror 6 and switch modes with the **Preview / Edit** toolbar button. Double-click to select a word. Includes syntax highlighting, folding, multiple cursors, automatic indentation and regular-expression find and replace.
-- Type or press **Ctrl+Space** for suggestions. Use the arrows to select, **Tab / Enter** to accept and **Esc** to dismiss. Try `log` in JS/TS or `main` in Python. Press **Tab** to move through snippet fields.
+- Suggestions appear as you type. Use the arrows to select, **Tab / Enter** to accept and **Esc** to dismiss. Try `log` in JS/TS or `main` in Python. Press **Tab** to move through snippet fields.
 - Suggestions include keywords and words in the current file and other open files in the same workspace. Type `./` or `../` inside quotes for relative paths. Syntax parsing and completion are disabled for files of 1 MiB or more.
 - Use **Ctrl+D** to select the next occurrence, **Alt+Shift+↑/↓** to add a cursor, **Ctrl+/** to toggle comments and **Ctrl+G** to jump to a line.
 - Review external modification conflicts when saving, and keep local edits if a save fails.
@@ -83,6 +85,7 @@ Remote image and PDF previews require SFTP.
 - Configure multiple AI startup commands, recovery commands, and HTTP/HTTPS proxies. AI names are parsed from binary filenames, and each workspace remembers its selected AI.
 - Open up to 9 AI terminals at a time, with collapse, restore, and close controls in the same tab.
 - Keep each AI terminal associated with its workspace when switching the sidebar.
+- Local and WSL AI terminals start at the selected workspace path. SSH AI terminals run locally and use ARW to bind to and access the selected remote directory. No extra local workspace prompt or remote AI CLI installation is needed; install and sign in to the AI CLI in the environment that launches it.
 - Continue previous sessions with Tabby's tab recovery and AI CLI recovery arguments.
 - Browse and edit workspace files, search content, execute commands, and operate Git through ARW.
 - View ARW operations, status, and errors in **AI Activity**, and retry forwarding after a remote connection failure.
