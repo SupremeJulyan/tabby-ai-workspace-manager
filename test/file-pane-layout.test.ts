@@ -94,7 +94,7 @@ test('invalid proportions fall back to usable complementary defaults',()=>{
 })
 
 
-test('opening and reopening remote files selects their temporary workspace without saving it',async()=>{
+test('opening and reopening remote files keeps the active AI session and hides unrelated sessions',async()=>{
     const {selectPaneWorkspace,workspaceHiddenPanes}=await import('../src/shared/workspace-pane-visibility')
     const oldWorkspace={kind:'remote' as const,root:'/saved',host:'server',port:2222,user:'alice'}
     const temporary={...oldWorkspace,root:'/unsaved/subdirectory'}
@@ -103,10 +103,13 @@ test('opening and reopening remote files selects their temporary workspace witho
         constructor(public workspace:any){}
     }
     const terminal={},oldFile=new FilePane(oldWorkspace)
+    const ai=(root:string)=>({profile:{options:{env:{ARW_WORKSPACE_KIND:'remote',ARW_WORKSPACE_ROOT:root,
+        ARW_WORKSPACE_HOST:'server',ARW_WORKSPACE_PORT:'2222',ARW_WORKSPACE_USER:'alice'}}}})
+    const active=ai(oldWorkspace.root),inactive=ai('/other')
     let focused:any=terminal,created=0
     const split:any={root:new Container(),getAllTabs(){return this.root.getAllTabs()},getFocusedTab:()=>focused,
         focus(pane:any){focused=pane},maximize(){},layout(){},async add(pane:any){this.root.children.push(pane)}}
-    split.root.children=[terminal,oldFile]
+    split.root.children=[terminal,oldFile,active,inactive]
     const app:any={tabs:[split],activeTab:split,getParentTab:()=>split,selectTab(){},emitTabsChanged(){}}
     const tabs={create(){created++;return new FilePane(temporary) as any}}
     selectPaneWorkspace(split,oldWorkspace)
@@ -114,6 +117,8 @@ test('opening and reopening remote files selects their temporary workspace witho
     const file=await openFilePane(app,params,terminal,'stacked',tabs)
     assert.equal(workspaceHiddenPanes.has(file),false)
     assert.equal(workspaceHiddenPanes.has(oldFile),true)
+    assert.equal(workspaceHiddenPanes.has(active),false)
+    assert.equal(workspaceHiddenPanes.has(inactive),true)
     assert.equal(focused,file)
     assert.equal(file.workspace.root,'/unsaved/subdirectory')
     assert.equal(oldWorkspace.root,'/saved','the original workspace remains unchanged')
@@ -125,6 +130,8 @@ test('opening and reopening remote files selects their temporary workspace witho
     assert.equal(created,1,'reopening reuses the same file pane')
     assert.equal(workspaceHiddenPanes.has(file),false)
     assert.equal(workspaceHiddenPanes.has(oldFile),true)
+    assert.equal(workspaceHiddenPanes.has(active),false)
+    assert.equal(workspaceHiddenPanes.has(inactive),true)
     assert.equal(focused,file)
 })
 
@@ -141,6 +148,7 @@ test('opening a file from a workspace subdirectory keeps the saved workspace AI 
     const tabs={create(){return new FilePane(childWorkspace) as any}}
     const file=await openFilePane(app,{type:FilePane as any,inputs:{workspace:childWorkspace,filePath:'note.txt'}},terminal,'tiled',tabs)
     assert.ok(file)
+    assert.equal(workspaceHiddenPanes.has(file),false)
     assert.equal(workspaceHiddenPanes.has(ai),false)
     assert.ok(split.getAllTabs().includes(ai))
     assert.ok(split.root.getAllTabs().includes(ai))

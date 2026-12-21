@@ -1,6 +1,7 @@
 import { isAiPane, isFilePane, paneMatchesWorkspace, type WorkspacePaneIdentity } from './pane-kind'
 
-const selectedWorkspaces=new WeakMap<object,WorkspacePaneIdentity>()
+const aiWorkspaces=new WeakMap<object,WorkspacePaneIdentity>()
+const fileWorkspaces=new WeakMap<object,WorkspacePaneIdentity>()
 const selectedTerminals=new WeakMap<object,object>()
 export const workspaceHiddenPanes=new WeakSet<object>()
 
@@ -19,19 +20,29 @@ export function selectedWorkspaceTerminal(split:object):object|undefined {
 }
 
 export function selectPaneWorkspace(split:object,workspace:WorkspacePaneIdentity):void {
-    selectedWorkspaces.set(split,workspace)
+    aiWorkspaces.set(split,workspace)
+    fileWorkspaces.set(split,workspace)
+}
+
+// Browsing outside the active project changes only the files shown in the split.
+export function selectFileWorkspace(split:object,pane:object):void {
+    const file=pane as {arwWorkspaceIdentity?:WorkspacePaneIdentity;workspace?:WorkspacePaneIdentity}
+    const identity=file.arwWorkspaceIdentity??file.workspace
+    if(identity)fileWorkspaces.set(split,identity)
 }
 
 /** Keep inactive panes in the split for recovery and running terminal sessions. */
 export function updateWorkspaceVisibility(split:object,panes:object[]):void {
-    const workspace=selectedWorkspaces.get(split)
+    const aiWorkspace=aiWorkspaces.get(split)
+    const fileWorkspace=fileWorkspaces.get(split)
     const managed=panes.filter(workspaceTerminalId)
     const selected=selectedTerminals.get(split)
     const anchor=panes.find(pane=>!workspaceTerminalId(pane)&&!isAiPane(pane)&&!isFilePane(pane))
     const terminal=selected&&panes.includes(selected)?selected:anchor??managed[0]
     for(const pane of panes){
         const hiddenTerminal=managed.length>0&&pane!==terminal&&(workspaceTerminalId(pane)||pane===anchor)
-        if(hiddenTerminal||(workspace&&(isAiPane(pane)||isFilePane(pane))&&!paneMatchesWorkspace(pane,workspace)))workspaceHiddenPanes.add(pane)
+        const workspace=isAiPane(pane)?aiWorkspace:isFilePane(pane)?fileWorkspace:undefined
+        if(hiddenTerminal||(workspace&&!paneMatchesWorkspace(pane,workspace)))workspaceHiddenPanes.add(pane)
         else workspaceHiddenPanes.delete(pane)
     }
 }
