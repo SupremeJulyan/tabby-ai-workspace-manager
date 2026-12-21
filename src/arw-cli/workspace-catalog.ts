@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 export interface SavedWorkspace {
     workspaceId: string
@@ -28,7 +29,15 @@ export async function writeWorkspaceCatalog (file: string, workspaces: SavedWork
     const temporary = `${file}.${randomUUID()}.tmp`
     try {
         await writeFile(temporary, JSON.stringify({version:1,workspaces}), { mode:0o600, flag:'wx' })
-        await rename(temporary,file)
+        // A concurrent Windows reader can briefly prevent atomic replacement.
+        for(let attempt=0;;attempt++){
+            try { await rename(temporary,file); break }
+            catch(error){
+                const code=(error as NodeJS.ErrnoException).code
+                if(process.platform!=='win32'||attempt>=4||(code!=='EPERM'&&code!=='EBUSY'))throw error
+                await delay(20 * 2 ** attempt)
+            }
+        }
     } finally { await unlink(temporary).catch(()=>undefined) }
 }
 
