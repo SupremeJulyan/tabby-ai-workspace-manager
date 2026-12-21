@@ -20,6 +20,11 @@ export interface EditorDocument extends CompletionDocument {
     save():Promise<void>
 }
 
+export const codeEditorSelectionStyle={
+    backgroundColor:'#549cea55',
+    color:'var(--theme-fg,currentColor)'
+}
+
 const theme=EditorView.theme({
     '&':{height:'100%',width:'100%',color:'inherit',backgroundColor:'transparent',fontSize:'var(--arw-font-size,14px)'},
     '&.cm-focused':{outline:'none'},
@@ -29,7 +34,7 @@ const theme=EditorView.theme({
     '.cm-cursor':{borderLeftColor:'var(--theme-fg,currentColor)'},
     '.cm-gutters':{backgroundColor:'var(--theme-bg,#202124)',color:'var(--diff-muted)',borderRight:'1px solid var(--diff-border)'},
     '.cm-activeLine,.cm-activeLineGutter':{backgroundColor:'#73a9ed12'},
-    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':{backgroundColor:'#549cea55'},
+    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':codeEditorSelectionStyle,
     '.cm-matchingBracket,.cm-selectionMatch':{backgroundColor:'#73a9ed44'},
     '.cm-tooltip':{backgroundColor:'var(--theme-bg,#202124)',color:'var(--theme-fg,#ddd)',border:'1px solid var(--diff-border)',borderRadius:'5px',boxShadow:'0 4px 14px #0003'},
     '.cm-tooltip-autocomplete > ul':{fontFamily:'var(--arw-font-family,monospace)',maxHeight:'14em'},

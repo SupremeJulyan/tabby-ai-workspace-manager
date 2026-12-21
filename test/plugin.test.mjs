@@ -4118,6 +4118,9 @@ test('CodeMirror highlights live code, searches and preserves edits across previ
         await editor.jumpToLine()
         assert.equal(code.selectionStart,6)
         assert.equal(editor.caretLine,2)
+        const {codeEditorSelectionStyle}=require('../.build/arw-tree/editor/code-editor.js')
+        assert.equal(codeEditorSelectionStyle.backgroundColor,'#549cea55')
+        assert.equal(codeEditorSelectionStyle.color,'var(--theme-fg,currentColor)')
         editor.softWrap=true
         editor.ngAfterViewChecked()
         assert.ok(view.contentDOM.classList.contains('cm-lineWrapping'))
