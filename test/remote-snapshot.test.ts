@@ -71,7 +71,7 @@ test('clean tracked files reuse pinned blobs while dirty, ignored and filtered b
   assert.equal((await stat(file)).mode & 0o777, 0o640)
 })
 
-test('snapshot diff reads current files and restore replaces later edits', {skip:process.platform !== 'linux'}, async t => {
+test('snapshot diff reads current files and guarded restore protects later edits', {skip:process.platform !== 'linux'}, async t => {
   const home = await mkdtemp(join(tmpdir(), 'arw-snapshot-test-'))
   t.after(() => rm(home, {recursive:true, force:true}))
   const root = await mkdtemp(join(home, 'workspace-'))
@@ -81,12 +81,16 @@ test('snapshot diff reads current files and restore replaces later edits', {skip
   await writeFile(file, 'before\n')
   const before = await saveRemoteSnapshot(run, root, 'remote_write', [file])
   await writeFile(file, 'after\n')
-  const restore = remoteSnapshotRestoreCommand(root, before)
   await writeFile(file, 'manual edit\n')
   const diff = await run(remoteSnapshotDiffCommand(root, before))
   assert.match(diff.stdout, /^-before$/m)
   assert.match(diff.stdout, /^\+manual edit$/m)
-  await run(restore)
+  const expected=createHash('sha256').update('after\n').digest('hex')
+  await assert.rejects(run(remoteSnapshotRestoreCommand(root,before,expected)),/ARW_RESTORE_CONFLICT/)
+  await assert.rejects(run(remoteSnapshotRestoreCommand(root,before,'missing')),/ARW_RESTORE_CONFLICT/)
+  assert.equal(await readFile(file,'utf8'),'manual edit\n')
+  await writeFile(file,'after\n')
+  await run(remoteSnapshotRestoreCommand(root,before,expected))
   assert.equal(await readFile(file, 'utf8'), 'before\n')
 
   const beforeMove = await saveRemoteSnapshot(run, root, 'remote_move', [file, moved])

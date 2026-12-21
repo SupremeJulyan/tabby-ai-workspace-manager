@@ -1,6 +1,6 @@
 import { t } from '../shared/i18n';
 import { createServer, type Server } from 'node:http';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chmod, mkdtemp, rm } from 'node:fs/promises';
@@ -12,7 +12,7 @@ import { appendAudit, AuditEntry } from '../security/audit';
 import { workspaceCatalogPath } from './workspace-catalog';
 import { CommandPathError, RemotePathError, RemotePathGuard } from '../security/remote-path';
 import { commands } from './commands';
-import { fileOperation, integer, object, text, selectText } from './operations';
+import { fileOperation, integer, object, text, selectBytes } from './operations';
 import { agentActivity } from './agent-activity';
 import { arwTextLimit } from './text-limit';
 import { remoteSnapshotDiffCommand, remoteSnapshotRestoreCommand } from './remote-snapshot';
@@ -33,16 +33,29 @@ export interface ForwardingBackend {
   validateCommand?(command: string, signal: AbortSignal): Promise<void>;
 }
 
-const retainedOutputs=new Map<string,{values:Map<string,Record<string,unknown>>;timer?:ReturnType<typeof setTimeout>}>()
-function outputCache(workspaceId:string):Map<string,Record<string,unknown>> {
-  let entry=retainedOutputs.get(workspaceId)
-  if(!entry){entry={values:new Map()};retainedOutputs.set(workspaceId,entry)}
-  if(entry.timer)clearTimeout(entry.timer)
-  entry.timer=setTimeout(()=>{
-    if(retainedOutputs.get(workspaceId)===entry){entry.values.clear();retainedOutputs.delete(workspaceId)}
-  },10*60_000)
-  entry.timer.unref?.()
-  return entry.values
+// Keep paginated output across reconnects without pinning entire command results.
+type CachedOutput={workspaceId:string;stdout:Buffer;stderr:Buffer;timer:ReturnType<typeof setTimeout>}
+const retainedOutputs=new Map<string,CachedOutput>()
+const outputBudget=24*1024*1024
+let retainedBytes=0
+function releaseOutput(id:string){
+  const entry=retainedOutputs.get(id)
+  if(!entry)return
+  clearTimeout(entry.timer)
+  retainedBytes-=entry.stdout.length+entry.stderr.length
+  retainedOutputs.delete(id)
+}
+function retainOutput(id:string,workspaceId:string,stdout:Buffer,stderr:Buffer){
+  const size=stdout.length+stderr.length
+  if(size>outputBudget)throw new Error('Command output exceeds cache capacity')
+  const sameWorkspace:string[]=[]
+  for(const [key,entry] of retainedOutputs)if(entry.workspaceId===workspaceId)sameWorkspace.push(key)
+  if(sameWorkspace.length>=4)releaseOutput(sameWorkspace[0])
+  while(retainedBytes+size>outputBudget)releaseOutput(retainedOutputs.keys().next().value!)
+  const timer=setTimeout(()=>releaseOutput(id),600_000)
+  timer.unref?.()
+  retainedOutputs.set(id,{workspaceId,stdout,stderr,timer})
+  retainedBytes+=size
 }
 
 function requestError(error:unknown) {
@@ -69,7 +82,7 @@ function policyErrorMessage(error:unknown):string {
 /** Authenticated local CLI bridge. No MCP protocol. */
 export class ForwardingServer {
   private server?: Server;
-  private outputs:Map<string,Record<string,unknown>>;
+  private readonly activityOwner = {}
   private controller = new AbortController();
   private token = randomBytes(32).toString('hex');
   private endpoint?: IpcConnection;
@@ -77,7 +90,7 @@ export class ForwardingServer {
   private starting?: Promise<void>;
   private stopping?: Promise<void>;
   constructor(private backend: ForwardingBackend,
-    private auditFile = join(dirname(workspaceCatalogPath()), 'audit.jsonl')) {this.outputs=outputCache(backend.workspace.id)}
+    private auditFile = join(dirname(workspaceCatalogPath()), 'audit.jsonl')) {}
   get connection(): IpcConnection { if (!this.endpoint) throw new Error('Forwarding is not enabled'); return {...this.endpoint}; }
 
   start(): Promise<void> {
@@ -166,14 +179,19 @@ export class ForwardingServer {
     this.activeRequests++;
     const activityId = agentActivity.start(this.backend.workspace, input, this.backend.activityScope);
     try {
+      const signal=this.controller.signal
       const result = await this.invokeAudited(input);
       this.reportRequest(input.name);
       const value = result && typeof result === 'object' ? result as Record<string, unknown> : {};
       const before = value.snapshotId;
-      const signal = this.controller.signal;
+      const operation=input.name
+      const expected=operation==='remote_delete'?'missing':
+        (operation==='remote_write'||operation==='remote_edit')&&typeof value.content==='string'
+          ?createHash('sha256').update(value.content).digest('hex'):undefined
       const loadDiff = typeof before === 'string'
         ? async () => {
           signal.throwIfAborted();
+          if(this.backend.terminalOnly?.())throw new Error(t('请先关闭终端模式，再操作快照。'))
           const previewSignal = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
           const guard = new RemotePathGuard(this.backend.workspace.root, async (command, currentSignal) =>
             await this.backend.run(command, currentSignal ?? previewSignal) as {stdout:string;stderr:string;exitCode:number});
@@ -185,22 +203,26 @@ export class ForwardingServer {
         } : undefined;
       const restore = typeof before === 'string' ? async () => {
         signal.throwIfAborted();
+        if(this.backend.terminalOnly?.())throw new Error(t('请先关闭终端模式，再操作快照。'))
         if (this.paused || this.restoringSnapshot || this.activeRequests) throw new Error(t('工作区正忙，请稍后再试'));
+        if((operation==='remote_write'||operation==='remote_edit')&&!expected)throw new Error(t('无法确认写入后的文件版本，已取消还原。'))
         this.restoringSnapshot = true;
         this.activeRequests++;
         try {
           const guard = new RemotePathGuard(this.backend.workspace.root, async (command, currentSignal) =>
             await this.backend.run(command, currentSignal ?? signal) as {stdout:string;stderr:string;exitCode:number});
           const root = await guard.resolve('.', false, signal);
-          const restored = object(await this.backend.run(remoteSnapshotRestoreCommand(root, before), signal));
+          const restored = object(await this.backend.run(remoteSnapshotRestoreCommand(root, before, expected), signal));
+          if(restored.exitCode!==0&&String(restored.stderr).includes('ARW_RESTORE_CONFLICT'))throw new Error(t('文件在 AI 操作后已变化，已取消还原。请先查看差异。'))
           if (restored.exitCode !== 0) throw new Error(String(restored.stderr || t('无法还原快照')));
-          this.reportRequest(input.name);
+          this.reportRequest(operation);
         } finally {
           this.activeRequests--;
           this.restoringSnapshot = false;
         }
       } : undefined;
-      agentActivity.finish(activityId, result, undefined, false, loadDiff, restore);
+      agentActivity.finish(activityId, result, undefined, false, loadDiff, restore, this.activityOwner);
+      if(signal.aborted&&typeof before==='string')agentActivity.expireSnapshots([before])
       return result;
     } catch (error) {
       if(!(error instanceof CommandPolicyError)&&!(error instanceof RemotePathError)&&!(error instanceof CommandPathError))this.reportRequest(input.name,error);
@@ -270,12 +292,12 @@ export class ForwardingServer {
         return this.backend.git(action,path,signal);
       }
       case 'remote_output': {
-        this.outputs=outputCache(workspace.id)
-        const output = this.outputs.get(text(values.outputId, 'outputId'));
-        if (!output) throw new Error('Output expired or unavailable in this workspace');
+        const output = retainedOutputs.get(text(values.outputId, 'outputId'));
+        if (!output || output.workspaceId!==workspace.id) throw new Error('Output expired or unavailable in this workspace');
         const stream = text(values.stream, 'stream');
         if (!['stdout', 'stderr'].includes(stream)) throw new Error('stream must be stdout or stderr');
-        const selected=selectText(String(output[stream] ?? ''), {offset: integer(values.offset, 0, 0, Number.MAX_SAFE_INTEGER), length: integer(values.length, 65536)});
+        output.timer.refresh()
+        const selected=selectBytes(stream==='stdout'?output.stdout:output.stderr,integer(values.offset,0,0,Number.MAX_SAFE_INTEGER),integer(values.length,65536));
         return {outputId: values.outputId, stream, ...selected, complete:selected.truncated!==true};
       }
       case 'arw_cli_batch': {
@@ -443,11 +465,9 @@ export class ForwardingServer {
           return {...result,captureTruncated,hasMore:false,completionKnown,truncated:captureTruncated,complete:!captureTruncated&&completionKnown};
         }
         const outputId = randomUUID();
-        this.outputs=outputCache(workspace.id)
-        if (this.outputs.size >= 4) this.outputs.delete(this.outputs.keys().next().value!);
-        this.outputs.set(outputId, result);
-        const stdout = selectText(String(result.stdout ?? ''), {offset: 0, length: 32768});
-        const stderr = selectText(String(result.stderr ?? ''), {offset: 0, length: 32768});
+        const out=Buffer.from(String(result.stdout??'')),err=Buffer.from(String(result.stderr??''))
+        retainOutput(outputId,workspace.id,out,err)
+        const stdout=selectBytes(out,0,32768),stderr=selectBytes(err,0,32768)
         return {...result, stdout: stdout.content, stderr: stderr.content, captureTruncated, hasMore:true, completionKnown, truncated:true, complete:false, outputId,
           nextOffsets: {stdout: stdout.nextOffset, stderr: stderr.nextOffset}};
       }
@@ -462,7 +482,7 @@ export class ForwardingServer {
   private async shutdown(): Promise<void> {
     await this.starting?.catch(()=>undefined);
     this.controller.abort();
-    outputCache(this.backend.workspace.id)
+    agentActivity.releaseOwner(this.activityOwner)
     const server = this.server;
     this.server = undefined;
     this.endpoint = undefined;

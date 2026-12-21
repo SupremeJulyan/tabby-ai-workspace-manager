@@ -188,3 +188,27 @@ test('a paused forwarding endpoint rejects new commands before backend execution
   assert.equal(result.status,'error');assert.match(result.message,/转发正在重建/);
   assert.equal(commands,0);
 });
+
+test('command output budget evicts the oldest entry across workspaces',async t=>{
+  const directory=await mkdtemp(join(tmpdir(),'arw-output-budget-'))
+  const servers:ForwardingServer[]=[]
+  t.after(async()=>{await Promise.all(servers.map(server=>server.stop()));await rm(directory,{recursive:true,force:true})})
+  const invoke=async(index:number,name:string,args:Record<string,unknown>)=>{
+    const body=JSON.stringify({name,arguments:{workspaceId:'budget-'+index,...args}})
+    const response=await ipcFetch(servers[index].connection,{body})
+    return (await response.json() as any).result
+  }
+  const ids:string[]=[]
+  for(let i=0;i<4;i++){
+    const server=new ForwardingServer({workspace:{id:'budget-'+i,root:'/p',host:'fixture'},
+      list:async()=>({}),read:async()=>({}),write:async()=>({}),
+      run:async()=>({stdout:'x'.repeat(7*1024*1024),stderr:'',exitCode:0})},join(directory,'audit.jsonl'))
+    servers.push(server)
+    await server.start()
+    ids.push((await invoke(i,'run_remote_command',{command:'pwd'})).outputId)
+  }
+  const read=(index:number,outputId:string)=>invoke(index,'remote_output',{outputId,stream:'stdout',length:4})
+  assert.equal((await read(0,ids[0])).status,'error')
+  assert.equal((await read(1,ids[1])).content,'xxxx')
+  assert.equal((await read(1,ids[2])).status,'error')
+})

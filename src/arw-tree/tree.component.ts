@@ -55,7 +55,7 @@ import { GitSyncState, readGitSyncState, readCommitSyncHistory, syncStateLabel }
 import { describeGitOperationError } from './git/git-error'
 import { LocalGitSyncAction, syncLocalGit } from './git/local-git-sync'
 
-interface GitRepositoryView { workspace:Workspace; name:string; root:string; expanded:boolean; watchedStatus?:string; groups:Array<{title:string;staged:boolean;changes:GitChange[]}>; error:string; count:number; loading:boolean; busy?:boolean; message?:string; relayProgress?:string; syncState?:GitSyncState; syncError?:string; pushedCommits?:Set<string>; pulledCommits?:Set<string>;
+interface GitRepositoryView { workspace:Workspace; name:string; root:string; expanded:boolean; watchedStatus?:string; groups:Array<{title:string;staged:boolean;conflict?:boolean;changes:GitChange[]}>; error:string; count:number; loading:boolean; busy?:boolean; message?:string; relayProgress?:string; syncState?:GitSyncState; syncError?:string; pushedCommits?:Set<string>; pulledCommits?:Set<string>;
     commitDetails?:Map<string,{expanded:boolean;loading:boolean;files:CommitFileDiff[]}>; branch:string; branches:GitBranch[]; commits:GitCommit[]; inspector:string; inspectorLoading:boolean; inspectorError:string; inspectorPending?:boolean; inspectorVersion?:number; relayCancel?:()=>void }
 interface GitScanCache {root:string;context:string;repositories:GitRepositoryView[];complete:boolean;notice:string}
 interface TabState {
@@ -441,10 +441,22 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         const tab=this.browsingKey(this.selection) as {getAllTabs?:()=>object[]}|undefined
         return new Set([this.source, ...(tab?.getAllTabs?.() ?? [])].map(terminal=>activityScope(terminal)))
     }
-    get activities (): AgentActivity[] { const scopes=this.currentActivityScopes; return agentActivity.snapshot().filter(event=>Boolean(event.terminalScope && scopes.has(event.terminalScope))) }
+    private activityCache?:{scopes:Set<string>;events:AgentActivity[]}
+    get activities (): AgentActivity[] {
+        const scopes=this.currentActivityScopes,cached=this.activityCache
+        if(cached&&scopes.size===cached.scopes.size&&[...scopes].every(key=>cached.scopes.has(key)))return cached.events
+        const events=agentActivity.forScopes(scopes)
+        this.activityCache={scopes,events}
+        return events
+    }
     activityCategory = 'all'
     activityStatus = 'all'
-    private unsubscribeActivity = agentActivity.subscribe(() => { this.render() })
+    private activityRender?:ReturnType<typeof setTimeout>
+    private unsubscribeActivity = agentActivity.subscribe(() => {
+        this.activityCache=undefined
+        if(!this.isRemote||this.activityRender)return
+        this.activityRender=setTimeout(()=>{this.activityRender=undefined;this.render()},50)
+    })
     readonly loadingActivityDiffs = new Set<number>()
     restoringActivity?: number
     lastActivityRestore?: {id: number; error?: string}
@@ -462,7 +474,9 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
                 defaultId: 0, cancelId: 0,
             })
             if (confirmation.response !== 1) return
+            if(!activity.restore||activity.snapshotExpired)return
             await activity.restore()
+            if(activity.snapshotId)agentActivity.markRestored(activity.snapshotId)
             this.lastActivityRestore = {id: activity.id}
         } catch (error) {
             this.lastActivityRestore = {id: activity.id, error: error instanceof Error ? error.message : String(error)}
@@ -487,7 +501,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
                 inputs: {
                     workspace, filePath: activity.path || activity.root, readonly: true, diffPatch: patch,
                     diffLabel: t('操作前快照与当前文件的差异'),
-                    diffDescription: activity.root,
+                    diffDescription: activity.root, diffActivityId:activity.id,
                     diffSnapshot: true,
                 },
             }, source, this.config?.store.omw?.fileLayout, this.tabs)
@@ -499,10 +513,14 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         }
     }
     get visibleActivities (): AgentActivity[] {
-        return this.activities.filter(event => (this.activityCategory === 'all' || event.category === this.activityCategory)
+        return this.activities.filter(event => (this.activityCategory === 'all' || event.category === this.activityCategory || (this.activityCategory==='diff'&&event.loadDiff))
             && (this.activityStatus === 'all' || event.status === this.activityStatus || (this.activityStatus === 'error' && event.status === 'denied')))
     }
-    get runningActivities (): number { return this.activities.filter(event => event.status === 'running').length }
+    get runningActivities (): number {
+        let count=0
+        for(const event of this.activities)if(event.status==='running')count++
+        return count
+    }
     trackActivity (_index: number, event: AgentActivity): number { return event.id }
     activityLabel (event: AgentActivity): string {
         if(event.operation==='invalid')return t('无效请求')
@@ -1089,13 +1107,18 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         }
     }
     async stageChange (change:GitChange, repository:GitRepositoryView): Promise<void> {
+        if(isGitConflict(change)){
+            const choice=await this.platform.showMessageBox({type:'warning',message:t('已解决冲突并保存文件？'),
+                detail:change.path,buttons:[t('取消'),t('标记为已解决')],defaultId:0,cancelId:0})
+            if(choice.response!==1||!this.repositories.includes(repository))return
+        }
         await this.gitOperation(repository,()=>this.git(repository).stage([change]))
     }
     async unstageChange (change:GitChange, repository:GitRepositoryView): Promise<void> {
         await this.gitOperation(repository,()=>this.git(repository).unstage([change]))
     }
     async stageAll (repository:GitRepositoryView): Promise<void> {
-        const changes=repository.groups.find(group=>!group.staged)?.changes??[]
+        const changes=repository.groups.find(group=>!group.staged&&!group.conflict)?.changes??[]
         if(!changes.length)return
         await this.gitOperation(repository,()=>this.git(repository).stage(changes))
     }
@@ -1106,7 +1129,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     async discardChanges (repository:GitRepositoryView, change?:GitChange): Promise<void> {
         if(repository.busy)return
-        const changes=change?[change]:(repository.groups.find(group=>!group.staged)?.changes??[])
+        const changes=change?[change]:(repository.groups.find(group=>!group.staged&&!group.conflict)?.changes??[])
         if(!changes.length)return
         if(changes.some(isGitConflict)){repository.error=t('冲突文件需要先解决冲突，不能直接还原。');this.render();return}
         const version=this.version
@@ -1126,6 +1149,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     async commit (repository:GitRepositoryView): Promise<void> {
         const message=this.commitMessage(repository)
         if(!message.trim()||repository.busy)return
+        if(repository.groups.some(group=>group.conflict)){repository.error=t('请先解决所有合并冲突。');this.render();return}
         if(!(repository.groups.find(group=>group.staged)?.changes.length??0)){
             repository.error=t('请先暂存需要提交的更改。')
             this.gitNoticeByRoot.set(repository.root,{error:repository.error});this.render();return
@@ -1580,7 +1604,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     trackRepository(_index:number,repository:GitRepositoryView):string{return `${repository.workspace.kind}:${repository.workspace.host}:${repository.root}`}
     trackChange(_index:number,change:GitChange):string{return change.path}
-    trackGitGroup(_index:number,group:{staged:boolean}):boolean{return group.staged}
+    trackGitGroup(index:number):number{return index}
     showInspector (repository:GitRepositoryView, inspector:'history'|'branches'|''):void{
         repository.inspector=repository.inspector===inspector?'':inspector;this.rememberIfTabbed();this.render()
     }
@@ -1660,8 +1684,11 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         this.render()
     }
     private applyGitChanges(entry:GitRepositoryView,changes:GitChange[]):void{
-        entry.groups=[{title:t('已暂存'),staged:true,changes:changes.filter(change=>change.index!==' '&&change.index!=='?')},
-            {title:t('工作区'),staged:false,changes:changes.filter(change=>change.working!==' ')}]
+        const conflicts=changes.filter(isGitConflict)
+        const regular=conflicts.length?changes.filter(change=>!isGitConflict(change)):changes
+        entry.groups=[{title:t('已暂存'),staged:true,changes:regular.filter(change=>change.index!==' '&&change.index!=='?')},
+            {title:t('工作区'),staged:false,changes:regular.filter(change=>change.working!==' ')}]
+        if(conflicts.length)entry.groups.push({title:t('合并冲突'),staged:false,conflict:true,changes:conflicts})
         entry.count=entry.groups.reduce((sum,group)=>sum+group.changes.length,0)
         this.gitGroups=this.repositories.flatMap(repository=>repository.groups)
     }
@@ -1779,6 +1806,10 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         if(!workspace)return
         const tab=this.activeTab
         try {
+            if(isGitConflict(change)){
+                await openFilePane(this.app,{type:ArwEditorComponent,inputs:{workspace,filePath:change.path}},this.source,this.config?.store.omw?.fileLayout,this.tabs)
+                return
+            }
             const patch=change.index==='?'?addedFilePatch((await workspace.read(change.path)).content):await workspaceGit(workspace).diff(change,staged)
             if(tab!==this.activeTab)return
             await openFilePane(this.app,{type:ArwEditorComponent,inputs:{workspace,filePath:change.path,readonly:true,diffPatch:patch,diffStaged:staged}},this.source,this.config?.store.omw?.fileLayout,this.tabs)
@@ -1985,5 +2016,5 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     ngAfterViewInit():void{this.viewReady=true;this.restoreFileScroll();this.watchWorkspace()}
     private disposeWorkspaceWatch():void{clearTimeout(this.workspaceChangeTimer);this.watchController?.abort();this.snapshotController?.abort();this.snapshotController=undefined;this.watchController=undefined;this.watchedWorkspace=undefined;this.snapshotInputs=[]}
-    ngOnDestroy():void{this.treeAbort?.abort();this.disposeWorkspaceWatch();this.cancelUpload();this.gitSetupController?.abort();this.viewReady=false;this.unsubscribeActivity();this.gitAbort?.abort();this.subscription.unsubscribe();this.stopForwarding()}
+    ngOnDestroy():void{this.treeAbort?.abort();this.disposeWorkspaceWatch();this.cancelUpload();this.gitSetupController?.abort();this.viewReady=false;this.unsubscribeActivity();clearTimeout(this.activityRender);this.gitAbort?.abort();this.subscription.unsubscribe();this.stopForwarding()}
 }

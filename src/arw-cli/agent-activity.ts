@@ -23,6 +23,7 @@ export interface AgentActivity {
     loadDiff?: () => Promise<string>
     snapshotId?: string
     snapshotExpired?: boolean
+    restored?: boolean
     restore?: () => Promise<void>
 }
 
@@ -34,9 +35,17 @@ export class AgentActivityStore {
     private events: AgentActivity[] = []
     private listeners = new Set<()=>void>()
     private sequence = 0
+    private owners=new WeakMap<AgentActivity,object>()
     private expiredSnapshots = new Set<string>()
     constructor (private limit = 200, private now = () => Date.now()) {}
     snapshot (terminalScope?: string): AgentActivity[] { return this.events.filter(event => terminalScope === undefined || event.terminalScope === terminalScope).map(event => ({...event})).reverse() }
+    forScopes(scopes:ReadonlySet<string>):AgentActivity[] {
+        return this.events.filter(event=>event.terminalScope&&scopes.has(event.terminalScope)).reverse()
+    }
+    releaseOwner(owner:object):void {
+        const ids=this.events.filter(event=>this.owners.get(event)===owner&&event.snapshotId).map(event=>event.snapshotId!)
+        if(ids.length)this.expireSnapshots(ids)
+    }
     subscribe (listener: ()=>void): ()=>void {
         this.listeners.add(listener)
         return () => { this.listeners.delete(listener) }
@@ -54,7 +63,7 @@ export class AgentActivityStore {
         this.emit()
         return event.id
     }
-    finish (id: number, result?: unknown, error?: unknown, denied = false, loadDiff?: () => Promise<string>, restore?: () => Promise<void>): void {
+    finish (id: number, result?: unknown, error?: unknown, denied = false, loadDiff?: () => Promise<string>, restore?: () => Promise<void>, owner?:object): void {
         const event = this.events.find(candidate => candidate.id === id)
         if (!event || event.status !== 'running') return
         const value = result && typeof result === 'object' ? result as Record<string, unknown> : {}
@@ -62,6 +71,7 @@ export class AgentActivityStore {
         event.snapshotId = typeof value.snapshotId === 'string' ? value.snapshotId : undefined
         event.snapshotExpired = event.snapshotId !== undefined && this.expiredSnapshots.has(event.snapshotId)
         if (!event.snapshotExpired) {
+            if(owner&&event.snapshotId)this.owners.set(event,owner)
             event.loadDiff = loadDiff
             event.restore = restore
         }
@@ -69,6 +79,10 @@ export class AgentActivityStore {
         event.durationMs = Math.max(0, this.now() - event.startedAt)
         if (error !== undefined) event.error = safeText(error instanceof Error ? error.message : String(error))
         this.emit()
+    }
+    markRestored(id:string):void {
+        for(const event of this.events)if(event.snapshotId===id)event.restored=true
+        this.expireSnapshots([id])
     }
     expireSnapshots (ids: string[]): void {
         for (const id of ids) this.expiredSnapshots.add(id)

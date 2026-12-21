@@ -24,6 +24,21 @@ import { previewKind, renderMarkdown, markdownImages, relativePreviewAsset, imag
 
 class ReadRestarted extends Error {}
 
+// A single SSH reconnect can wake all the open editors at once.
+const reconnectQueues=new WeakMap<object,{active:number;pending:Array<()=>void>}>()
+async function queueReconnect(session:object,task:()=>Promise<void>):Promise<void>{
+    let queue=reconnectQueues.get(session)
+    if(!queue){queue={active:0,pending:[]};reconnectQueues.set(session,queue)}
+    if(queue.active>=3)await new Promise<void>(resolve=>queue!.pending.push(resolve))
+    else queue.active++
+    try{await task()}
+    finally{
+        const next=queue.pending.shift()
+        if(next)next()
+        else queue.active--
+    }
+}
+
 @Component({
     selector: 'arw-editor',
     template: EDITOR_TEMPLATE,
@@ -31,6 +46,7 @@ class ReadRestarted extends Error {}
 })
 export class ArwEditorComponent extends BaseTabComponent implements AfterViewInit, AfterViewChecked {
     readonly arwFilePane=true
+    diffActivityId?:number
     get arwWorkspaceIdentity(){return this.workspace&&fileWorkspaceToken(this.workspace)}
     arwPaneLayout:PaneLayout='stacked'
     workspace!: Workspace
@@ -90,7 +106,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         while(true){
             try{await this.readFileOnce();return}
             catch(error){
-                if(!this.isRemoteReadRace(error)||this.dirty||this.recoveryController.signal.aborted)throw error
+                if(attempt>=3||!this.isRemoteReadRace(error)||this.dirty||this.recoveryController.signal.aborted)throw error
                 logFileRecovery('editor-read-retry',{filePath:this.filePath,workspace:fileWorkspaceToken(this.workspace),attempt:++attempt,error:String(error)})
                 this.content='';this.original=''
                 await new Promise(resolve=>setTimeout(resolve,Math.min(50*attempt,500)))
@@ -490,7 +506,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
             }
             if(this.recoveryController.signal.aborted)return
             this.workspace=replacement
-            if(!preserve){
+            if(!preserve&&!this.fileContentReleased){
                 await this.readFile()
                 this.original=this.content
                 this.readonly=this.largeTextReadOnly
@@ -504,7 +520,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
                 await new Promise(resolve=>setTimeout(resolve,150))
                 if(version===this.sshReadVersion&&!this.recoveryController.signal.aborted)this.error=String(error)
             }
-        }finally{this.reconnecting=false;this.render()}
+        }finally{this.reconnecting=false;this.scheduleFileRetention();this.render()}
     }
     private watchSshReconnects():void{
         if(this.workspace?.kind!=='remote')return
@@ -527,7 +543,11 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
                     if(shell===null){this.sshReconnectTimers.delete(key);return}
                     const timer=setTimeout(()=>{
                         this.sshReconnectTimers.delete(key)
-                        if(tab.session!==null&&tab.sshSession?.open&&!this.recoveryController.signal.aborted)void this.reconnectFile()
+                        const session=tab.sshSession
+                        if(tab.session===null||!session?.open)return
+                        void queueReconnect(session,async()=>{
+                            if(tab.session!==null&&tab.sshSession===session&&session.open&&!this.recoveryController.signal.aborted)await this.reconnectFile()
+                        })
                     },300)
                     this.sshReconnectTimers.set(key,timer)
                 }))

@@ -79,6 +79,7 @@ Remote image and PDF previews require SFTP.
 - View changes and side-by-side or unified diffs; stage, unstage, commit, and confirm before discarding changes.
 - View commit history and upstream synchronization status, and switch local branches.
 - Initialize repositories, clone projects, fetch, fast-forward pull, and push.
+- Open files in **Merge conflicts**, resolve and save them, then click the check mark to stage each resolution. Bulk actions skip unresolved files.
 
 ## AI terminals
 
@@ -89,6 +90,7 @@ Remote image and PDF previews require SFTP.
 - Continue previous sessions with Tabby's tab recovery and AI CLI recovery arguments.
 - Browse and edit workspace files, search content, execute commands, and operate Git through ARW.
 - View ARW operations, status, and errors in **AI Activity**, and retry forwarding after a remote connection failure.
+- Filter **AI Activity** by **With diff** to compare a snapshot with the current file. Restore checks for further edits after `write` or `edit` and refuses to replace a recreated path after deletion. Snapshot actions require the original forwarding session.
 - At a local or SSH shell prompt, click the terminal button next to the workspace heading. This hides the workspace list. Click **AI** to start an assistant. Running `arw exec "pwd"` in that pane sends the command directly to the original shell, retaining its current directory and environment. Turning the mode off restores the list and revokes the terminal connection. Check the result when `completionKnown: false` appears because interactive shells do not reliably report exit codes.
 
 ## ARW CLI

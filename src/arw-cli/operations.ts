@@ -34,24 +34,42 @@ export function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected an object');
   return value as Record<string, unknown>;
 }
-export function selectText(content: string, args: Record<string, unknown>) {
-  const groups = [args.offset !== undefined || args.length !== undefined, args.head !== undefined, args.tail !== undefined, args.startLine !== undefined || args.lineCount !== undefined].filter(Boolean).length;
-  if (groups > 1) throw new Error('Choose byte offsets, head, tail, or line selection');
-  const bytes = Buffer.from(content);
-  if (args.offset !== undefined || args.length !== undefined) {
-    const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER), length = integer(args.length, 65536);
+export function selectBytes(bytes:Buffer,offset:number,length:number) {
     // Round byte boundaries inward rather than returning broken UTF-8 characters.
     let start = Math.min(offset, bytes.length), end = Math.min(offset + length, bytes.length);
     while (start < end && (bytes[start] & 0xc0) === 0x80) start++;
     while (end > start && end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
     if (end === start && length > 0 && start < bytes.length) { end = start + 1; while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end++; }
     return { content: bytes.subarray(start, end).toString('utf8'), offset: start, nextOffset: end, totalBytes: bytes.length, truncated: end < bytes.length };
+}
+
+export function selectText(content: string, args: Record<string, unknown>) {
+  const groups = [args.offset !== undefined || args.length !== undefined, args.head !== undefined, args.tail !== undefined, args.startLine !== undefined || args.lineCount !== undefined].filter(Boolean).length;
+  if (groups > 1) throw new Error('Choose byte offsets, head, tail, or line selection');
+  if (args.offset !== undefined || args.length !== undefined) {
+    const bytes = Buffer.from(content);
+    const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER), length = integer(args.length, 65536);
+    return selectBytes(bytes,offset,length)
   }
   if (!groups) return { content };
-  const lines = content.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-  const start = args.tail !== undefined ? Math.max(0, lines.length - integer(args.tail, 0)) : args.head !== undefined ? 0 : integer(args.startLine, 1, 1) - 1;
-  const count = args.head !== undefined ? integer(args.head, 0) : args.tail !== undefined ? integer(args.tail, 0) : integer(args.lineCount, 200);
-  return { content: lines.slice(start, start + count).join(''), startLine: start + 1, totalLines: lines.length, truncated: start + count < lines.length };
+  // Count without allocating one string per line, even for a tiny tail request.
+  let totalLines=0
+  for(let i=0;i<content.length;i++)if(content.charCodeAt(i)===10)totalLines++
+  if(content && !content.endsWith('\n'))totalLines++
+  const start = args.tail !== undefined ? Math.max(0,totalLines-integer(args.tail,0)) : args.head !== undefined ? 0 : integer(args.startLine,1,1)-1
+  const count = args.head !== undefined ? integer(args.head,0) : args.tail !== undefined ? integer(args.tail,0) : integer(args.lineCount,200)
+  const boundary=(line:number)=>{
+    if(line>=totalLines)return content.length
+    if(line<=totalLines/2){
+      let at=0
+      for(let i=0;i<line;i++)at=content.indexOf('\n',at)+1
+      return at
+    }
+    let at=content.length
+    for(let i=totalLines;i>line;i--)at=content.lastIndexOf('\n',at-1-(content[at-1]==='\n'?1:0))+1
+    return at
+  }
+  return {content:content.slice(boundary(start),boundary(start+count)),startLine:start+1,totalLines,truncated:start+count<totalLines};
 }
 
 export async function fileOperation(backend: ForwardingBackend, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
@@ -176,22 +194,28 @@ export async function fileOperation(backend: ForwardingBackend, name: string, ar
       });
     }
     case 'remote_edit': {
-      const input = path(), original = await readText(input);
+      const input = path();
       if (!Array.isArray(args.edits) || !args.edits.length || args.edits.length > 100) throw new Error('edits must contain 1 to 100 replacements');
-      let content = text(original.content, 'content');
-      for (const value of args.edits) {
-        const edit = object(value);
-        if (Object.keys(edit).some(key => !['oldText', 'newText'].includes(key))) throw new Error('Unsupported edit field');
-        const old = text(edit.oldText, 'oldText'), replacement = text(edit.newText, 'newText');
-        const index = content.indexOf(old);
-        if (!old || index < 0 || content.indexOf(old, index + 1) >= 0) throw new Error('oldText must match exactly once');
-        content = content.slice(0, index) + replacement + content.slice(index + old.length);
-        assertArwTextSize(Buffer.byteLength(content));
-      }
+      const edits=args.edits
       const target = await resolveMutable(input);
-      const snapshotId = await snapshot([target]);
-      const result=object(await backend.write(input, content, signal));delete result.hash
-      return { ...result, snapshotId };
+      return serializeWrite(JSON.stringify([backend.workspace.host,target]),async()=>{
+        const original = await readText(input);
+        if(original.truncated===true)throw new Error('Cannot edit a truncated file');
+        let content = text(original.content, 'content');
+        for (const value of edits) {
+          const edit = object(value);
+          if (Object.keys(edit).some(key => !['oldText', 'newText'].includes(key))) throw new Error('Unsupported edit field');
+          const old = text(edit.oldText, 'oldText'), replacement = text(edit.newText, 'newText');
+          const index = content.indexOf(old);
+          if (!old || index < 0 || content.indexOf(old, index + 1) >= 0) throw new Error('oldText must match exactly once');
+          content = content.slice(0, index) + replacement + content.slice(index + old.length);
+          assertArwTextSize(Buffer.byteLength(content));
+        }
+        if(await guard.resolve(input,false,signal)!==target)throw new Error('Remote path changed');
+        const snapshotId = await snapshot([target]);
+        const result=object(await backend.write(input, content, signal, typeof original.hash==='string'?original.hash:undefined));delete result.hash
+        return { ...result, snapshotId };
+      });
     }
     case 'remote_create': {
       const input = path();
@@ -262,6 +286,11 @@ export async function fileOperation(backend: ForwardingBackend, name: string, ar
       const patterns = query.split('\n');
       const expressions = mode === 'names' || args.fixedStrings ? [] : patterns.map(pattern => new RegExp(pattern, args.ignoreCase ? 'i' : ''));
       const literals = args.ignoreCase ? patterns.map(pattern => pattern.toLowerCase()) : patterns;
+      const matchesLine=(line:string)=>{
+        if(!args.fixedStrings)return expressions.some(expression=>expression.test(line))
+        const candidate=args.ignoreCase?line.toLowerCase():line
+        return literals.some(pattern=>candidate.includes(pattern))
+      }
       const context = integer(args.contextLines, 0, 0, Number.MAX_SAFE_INTEGER);
       if (context && mode !== 'content') throw new Error('contextLines requires content mode');
       const limit = integer(args.limit, 100, 1, 1000);
@@ -294,33 +323,44 @@ export async function fileOperation(backend: ForwardingBackend, name: string, ar
               throw error;
             }
             const content = text(file.content, 'content');
-            const matches: {line: number; text: string}[] = [];
-            const lines = content.split('\n');
-            if (lines.at(-1) === '') lines.pop();
-            for (const [index, line] of lines.entries()) {
-              const matched = args.fixedStrings ? literals.some(pattern => (args.ignoreCase ? line.toLowerCase() : line).includes(pattern)) : expressions.some(expression => expression.test(line));
-              if (matched) {
-                if (mode === 'files') { matches.push({line: index + 1, text: ''}); break; }
-                matches.push({line: index + 1, text: line});
-                if (mode === 'content' && results.length + matches.length >= limit) break;
-              }
+            // Track only the offsets needed for leading context. Do not retain
+            // a line array or one match object per hit in count mode.
+            let hits=0,lineNumber=0,through=0
+            const emit=(from:number,to:number,number:number,matched:boolean)=>{
+              // Copy short excerpts so a result cannot pin its entire source string.
+              const excerpt=Buffer.from(content.slice(from,to)).toString('utf8')
+              results.push({path:input,line:number,text:excerpt,...(matched?{}:{context:true})})
             }
-            if (mode === 'content') {
-              if (!context) results.push(...matches.map(match => ({path: input, ...match})));
-              else {
-                const matched = new Set(matches.map(match => match.line));
-                let end = 0;
-                for (const match of matches) {
-                  const start = Math.max(end + 1, match.line - context);
-                  end = Math.min(lines.length, match.line + context);
-                  for (let line = start; line <= end && results.length < limit; line++) {
-                    results.push({path:input,line,text:lines[line-1],...(matched.has(line)?{}:{context:true})});
+            for(let start=0;start<content.length;){
+              const newline=content.indexOf('\n',start)
+              const end=newline<0?content.length:newline
+              const matched=matchesLine(content.slice(start,end))
+              lineNumber++
+              if(matched){
+                hits++
+                if(mode==='files')break
+              }
+              if(mode==='content'){
+                if(matched){
+                  // Walk back only across context that has not already been emitted.
+                  let first=lineNumber,from=start
+                  while(first>through+1&&first>lineNumber-context&&from>0){
+                    from=from===1?0:content.lastIndexOf('\n',from-2)+1
+                    first--
                   }
-                  if (results.length >= limit) break;
+                  for(let n=first;n<lineNumber&&results.length<limit;n++){
+                    const to=content.indexOf('\n',from)
+                    emit(from,to,n,false)
+                    from=to+1
+                  }
+                  through=lineNumber+context
                 }
+                if(lineNumber<=through&&results.length<limit)emit(start,end,lineNumber,matched)
+                if(results.length>=limit)break
               }
+              start=end+1
             }
-            else if (matches.length) results.push({path: input, ...(mode === 'count' ? {count: matches.length} : {})});
+            if(hits&&mode!=='content')results.push({path:input,...(mode==='count'?{count:hits}:{})})
           }
           if (results.length >= limit) { truncated = true; break; }
         }

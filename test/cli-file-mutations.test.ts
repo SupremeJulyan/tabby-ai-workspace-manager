@@ -285,3 +285,12 @@ test('exact-path move defaults to no-clobber, but explicit overwrite keeps its s
   assert.equal(f.bytes('new.txt'), undefined);
   assert.deepEqual(f.bytes('occupied.txt'), Buffer.from('source'));
 });
+
+test('concurrent edits serialize and send the exact version read to the writer', async () => {
+  const f=fixture({'note.txt':'alpha beta'})
+  const edit=(oldText:string,newText:string)=>fileOperation(f.backend,'remote_edit',
+    {path:'note.txt',edits:[{oldText,newText}]},new AbortController().signal)
+  await Promise.all([edit('alpha','one'),edit('beta','two')])
+  assert.equal(f.bytes('note.txt')?.toString(),'one two')
+  assert.deepEqual(f.writes.map(w=>w.expectedHash),['alpha beta','one beta'].map(s=>version(Buffer.from(s))))
+})

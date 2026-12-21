@@ -40,6 +40,7 @@ function sameFile(pane:any,inputs:any,type:any):boolean {
     const diff=inputs.diffPatch!==undefined
     if((pane.diffPatch!==undefined)!==diff)return false
     if(diff){
+        if(pane.diffActivityId!==inputs.diffActivityId)return false
         if(Boolean(pane.diffStaged)!==Boolean(inputs.diffStaged)||pane.diffLabel!==inputs.diffLabel||pane.diffDescription!==inputs.diffDescription)return false
     }else if(pane.readonly||inputs.readonly)return false
     const left=pane.workspace as Workspace,right=inputs.workspace as Workspace

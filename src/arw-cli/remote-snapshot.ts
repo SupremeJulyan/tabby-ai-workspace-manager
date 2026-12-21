@@ -84,11 +84,11 @@ except (OSError, subprocess.CalledProcessError):
 `;
 
 const restoreScript = String.raw`
-import json, os, shutil, subprocess, sys, tempfile
+import hashlib, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 ` + materializeScript + String.raw`
 
-root, key, before = sys.argv[1:]
+root, key, before, expected = sys.argv[1:]
 root = Path(root)
 repo = Path.home() / '.arw-snapshots' / (key + '.git')
 def git(*args, **kwargs):
@@ -118,6 +118,24 @@ try:
     original.mkdir()
     materialize(repo, before, original)
     validate()
+    if expected:
+        if len(paths) != 1:
+            raise RuntimeError('Unexpected snapshot paths')
+        target = root / paths[0]
+        changed = 'ARW_RESTORE_CONFLICT'
+        if expected == 'missing':
+            if os.path.lexists(target):
+                raise SystemExit(changed)
+        else:
+            if not target.is_file():
+                raise SystemExit(changed)
+            version = target.stat()
+            digest = hashlib.sha256()
+            with target.open('rb') as current:
+                for chunk in iter(lambda: current.read(65536), b''):
+                    digest.update(chunk)
+            if digest.hexdigest() != expected or target.stat().st_ctime_ns != version.st_ctime_ns:
+                raise SystemExit(changed)
     for index, p in enumerate(paths):
         target = root / p
         if os.path.lexists(target):
@@ -177,12 +195,12 @@ with (Path(repo) / 'arw-retention.lock').open('ab') as lock:
             subprocess.run(['git', '--git-dir', reference['gitDir'], 'update-ref', '-d', ref, reference['oid']], check=False)
 `;
 
-export function remoteSnapshotRestoreCommand(root: string, before: string): string {
+export function remoteSnapshotRestoreCommand(root: string, before: string, expected=''): string {
   if (!/^[0-9a-f-]{36}$/.test(before)) {
     throw new Error('Invalid snapshot ID');
   }
   const key = createHash('sha256').update(root).digest('hex');
-  return ['python3', '-c', restoreScript, root, key, before].map(shellQuote).join(' ');
+  return ['python3', '-c', restoreScript, root, key, before, expected].map(shellQuote).join(' ');
 }
 
 export function remoteSnapshotDiffCommand(root: string, before: string): string {

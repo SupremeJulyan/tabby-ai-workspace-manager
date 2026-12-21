@@ -4147,3 +4147,60 @@ test('live Windows WSL launch',{skip:!process.env.ARW_LIVE_WSL},async()=>{
     const {execFileSync}=await import('node:child_process')
     assert.equal(execFileSync(command,[...args,'--exec','printenv','WSL_DISTRO_NAME'],{encoding:'utf8'}).trim(),login.distribution)
 })
+
+test('a real Git merge conflict stays out of bulk actions and opens for editing',async()=>{
+    const {BehaviorSubject}=await import('rxjs'),fs=await import('node:fs/promises')
+    const {join}=await import('node:path'),{tmpdir}=await import('node:os')
+    const {localWorkspace}=require('../.build/arw-tree/workspace.js'),{localGitRunner}=require('../.build/arw-tree/git/local-git-push.js')
+    const root=await fs.mkdtemp(join(tmpdir(),'arw-git-merge-')),runner=localGitRunner(),plugin=load()
+    const git=(...args)=>runner(['-C',root,'-c','user.name=Fixture','-c','user.email=test@example.invalid','-c','commit.gpgsign=false',...args])
+    const opened=[],tree=new plugin.TreeComponent({current:new BehaviorSubject({terminal:{},workspace:localWorkspace(root),hint:''})},
+        {openNewTab:p=>opened.push(p)},{},{},{},{},{showMessageBox:async()=>({response:1})})
+    try{
+        await git('init','-b','main')
+        const file=join(root,'file.txt')
+        for(const name of ['base','side','main']){
+            if(name==='side')await git('checkout','-b','side')
+            if(name==='main')await git('checkout','main')
+            await fs.writeFile(file,name+'\n');await git('add','file.txt');await git('commit','-m',name)
+        }
+        await assert.rejects(git('merge','side'))
+        await tree.refresh();await tree.gitStatus()
+        const repo=tree.repositories[0],change=repo.groups[2].changes[0]
+        assert.equal(repo.count,1)
+        await tree.stageAll(repo);await tree.unstageAll(repo)
+        assert.match(await git('status','--porcelain'),/UU file.txt/)
+        await tree.openChange(change,false,repo)
+        assert.equal(opened[0].inputs.filePath,'file.txt')
+        assert.equal(opened[0].inputs.diffPatch,undefined)
+        await fs.writeFile(file,'resolved\n');await tree.stageChange(change,repo)
+        assert.equal((await git('ls-files','-u')).trim(),'')
+        assert.equal(repo.groups.length,2)
+    }finally{tree.ngOnDestroy();await fs.rm(root,{recursive:true,force:true,maxRetries:5})}
+})
+
+test('SSH reconnect limits simultaneous editor restores and ignores stale queued sessions',async()=>{
+    const {Subject}=await import('rxjs'),plugin=load(),terminal=new SSHTabComponent(),changed=new Subject()
+    const profile={id:'burst',options:{host:'burst.test',user:'alice'}}
+    Object.assign(terminal,{profile,sshSession:{profile,open:true},session:{},sessionChanged$:changed})
+    const injector={get:()=>({tabs:[terminal]})},provider=new plugin.FileRecoveryProvider(injector)
+    const editors=[]
+    let active=0,peak=0,started=0,release
+    const gate=new Promise(resolve=>release=resolve)
+    try{
+        for(let i=0;i<10;i++){
+            const p=await provider.recover({type:'arw-editor',workspace:{kind:'remote',root:'/p',host:'burst.test',port:22,user:'alice',profileId:profile.id},filePath:i+'.txt'})
+            const editor=new p.type(injector);Object.assign(editor,p.inputs);editors.push(editor)
+            editor.reconnectFile=async()=>{started++;peak=Math.max(peak,++active);await gate;active--}
+            editor.watchSshReconnects()
+        }
+        changed.next(terminal.session)
+        await new Promise(r=>setTimeout(r,450))
+        assert.equal(started,3)
+        terminal.sshSession={profile,open:true}
+        release();await new Promise(r=>setTimeout(r,20))
+        assert.equal(started,3)
+        changed.next(terminal.session);await new Promise(r=>setTimeout(r,450))
+        assert.equal(started,13);assert.equal(peak,3)
+    }finally{release();for(const editor of editors)editor.ngOnDestroy();provider.ngOnDestroy()}
+})

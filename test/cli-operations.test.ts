@@ -205,6 +205,16 @@ test('CLI performs structured reads and listings, searches, edits, and file mana
   await cli('edit', 'a.txt', '--json', '{"edits":[{"oldText":"one","newText":"first"}]}');
   assert.match(await readFile(join(root, 'a.txt'), 'utf8'), /^first/);
   await assert.rejects(cli('edit', 'a.txt', '--json', '{"expectedHash":"stale","edits":[{"oldText":"first","newText":"bad"}]}'), /Unsupported input field/);
+  const {agentActivity}=await import('../src/arw-cli/agent-activity')
+  const activity=agentActivity.snapshot().find(event=>event.root===root&&event.operation==='remote_edit')!
+  assert.match(await activity.loadDiff!(),/^\+first/m)
+  await writeFile(join(root,'a.txt'),'external change')
+  await assert.rejects(activity.restore!(),/还原|restore/i)
+  assert.equal(await readFile(join(root,'a.txt'),'utf8'),'external change')
+  await writeFile(join(root,'a.txt'),'first\n你好\nthree\n')
+  await activity.restore!()
+  assert.equal(await readFile(join(root,'a.txt'),'utf8'),'one\n你好\nthree\n')
+  await writeFile(join(root,'a.txt'),'first\n你好\nthree\n')
   await cli('create', 'folder', 'directory');
   await cli('create', 'folder/new', 'file', '--content', 'payload');
   await assert.rejects(cli('create', 'folder/new', 'file'), /failed|exists/i);
@@ -270,3 +280,13 @@ test('shared target binding preserves session choice and survives session cleanu
   await removes[0]();await servers[0].stop();
   await assert.rejects(cli('one'),/Bound workspace is unavailable/);
 });
+
+test('line windows preserve CRLF, blank lines and unterminated Unicode text',()=>{
+  for(const content of ['','\n','\n\n','A\r\n\n末尾','a\nb\nc\nd\n','one\n\nthree\n\nend']){
+    const lines=content.match(/[^\n]*\n|[^\n]+$/g)??[]
+    for(let i=0;i<8;i++){
+      assert.equal(selectText(content,{tail:i}).content,lines.slice(Math.max(0,lines.length-i)).join(''))
+      assert.equal(selectText(content,{startLine:i+1,lineCount:2}).content,lines.slice(i,i+2).join(''))
+    }
+  }
+})
