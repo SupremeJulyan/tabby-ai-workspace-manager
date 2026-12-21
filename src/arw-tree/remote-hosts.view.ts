@@ -44,6 +44,12 @@ export const REMOTE_HOSTS_TEMPLATE = `
             <small *ngIf="showStatus" class="state" [class.online]="status.has(login.key)" [class.failed]="status.get(login.key) === '转发错误'">{{ (status.get(login.key) || '未连接') | arwTranslate }}</small>
           </button>
           <div class="actions">
+            <select *ngIf="login.shells?.length" class="local-shell" [disabled]="busy"
+              [attr.aria-label]="'请选择 Tabby 的本地 Shell' | arwTranslate"
+              (change)="selectShell(login,$event.target.value)">
+              <option value="" [selected]="!shellId">{{ '自动' | arwTranslate }}</option>
+              <option *ngFor="let shell of login.shells" [value]="shell.id" [selected]="shell.id === shellId">{{shell.name}}</option>
+            </select>
             <ng-container *ngIf="!login.readOnly">
               <button class="tool remove" [disabled]="busy" (click)="manage(login,'deleteProfile')" [title]="'删除配置' | arwTranslate" [attr.aria-label]="'删除配置' | arwTranslate"><i class="far fa-trash-alt"></i></button>
             </ng-container>
@@ -89,6 +95,8 @@ small{flex:0 2 auto}
 .state.failed{color:#ec9b8c}
 .directory i{color:#dfbd79}
 .actions{flex:none}
+.local-shell{width:clamp(78px,8em,130px);margin-left:4px;padding:3px 4px;font:inherit;font-size:11px;color:inherit;background:transparent;border:1px solid var(--arw-border);border-radius:4px;cursor:pointer}
+.local-shell option{background:var(--theme-bg,#23262d);color:var(--theme-fg,inherit)}
 .host-row:not(:hover):not(:focus-within) .actions{width:0;opacity:0;overflow:hidden}
 .host-row:hover small,.host-row:focus-within small{display:none}
 .empty,.host-error{padding:2px 0 6px 18px;line-height:1.6;overflow-wrap:anywhere}

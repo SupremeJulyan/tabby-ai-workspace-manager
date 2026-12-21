@@ -35,6 +35,12 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
     readonly expandedHosts = new Set<string>()
     readonly status = new Map<string, string>()
     activeKey?: string
+    shellId = ''
+
+    selectShell (login: RemoteLogin, id: string): void {
+        this.shellId = id
+        savePreference('shell.' + login.key, id)
+    }
     private revision = 0
     private subscriptions = new Subscription()
 
@@ -98,6 +104,9 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
             const hosts = await this.ssh.hosts()
             if (revision !== this.revision) return
             const local = hosts.find(host => host.local)
+            const account = local?.logins[0]
+            const saved = account && readPreference('shell.' + account.key)
+            this.shellId = account?.shells?.find(shell => shell.id === saved)?.id ?? ''
             if (local) this.expandedHosts.add(local.host)
             this.hosts = hosts
             this.updateStatus()
@@ -181,13 +190,15 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
     connect (login: RemoteLogin, directory?: string): Promise<void> {
         return this.perform(async () => {
             if (login.local) {
+                const shellId = login.distribution ? undefined : this.shellId
                 const active = this.app.activeTab
                 const tabs = this.app.tabs ?? []
                 const ordered = active ? [active, ...tabs.filter(tab => tab !== active)] : tabs
                 for (const top of ordered) {
                     const split = top as SplitTabComponent
                     const panes = split.getAllTabs?.() ?? [top]
-                    const target = panes.find(tab => !isAiPane(tab) && !isSshTab(tab) && matchesLocal(login, tab as any))
+                    const target = panes.find(tab => !isAiPane(tab) && !isSshTab(tab) && matchesLocal(login, tab as any)
+                        && (!shellId || (tab as any).profile?.id === shellId))
                     if (!target) continue
                     this.app.selectTab(top)
                     if (target !== top) {
@@ -195,7 +206,7 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
                     }
                     return
                 }
-                await this.ssh.connectLocal(login)
+                await this.ssh.connectLocal(login, shellId)
                 return
             }
             const active = this.app.activeTab

@@ -19,6 +19,7 @@ export interface RemoteLogin {
     readOnly: boolean
     key: string
     distribution?: string
+    shells?: { id: string; name: string }[]
     local?: boolean
 }
 
@@ -52,8 +53,15 @@ export class TabbySshProfiles {
     constructor (private profiles: ProfilesService, private config: ConfigService,
         private app: AppService, private platform: PlatformService, private injector: Injector) {}
 
-    private async list (): Promise<PartialProfile<SSHProfile>[]> {
+    private isLocalShell (profile: PartialProfile<Profile>): boolean {
+        return profile.type === 'local' && !!profile.id && !profile.isTemplate &&
+            !this.config.store.profileBlacklist?.includes(profile.id) && !isWslTerminal({profile})
+    }
+
+    private async list (local?: RemoteLogin): Promise<PartialProfile<SSHProfile>[]> {
         const profiles = await this.profiles.getProfiles({ includeBuiltin: true, clone: true })
+        if (local) local.shells = profiles.filter(p => this.isLocalShell(p))
+            .map(p => ({ id: p.id!, name: p.name || p.id! }))
         const sshProfiles=profiles.filter(p => p.type === 'ssh' && (p.isTemplate || !this.config.store.profileBlacklist?.includes(p.id)))
         this.templateProfile=sshProfiles.find(profile=>profile.isTemplate)
         this.profilesLoaded=true
@@ -83,7 +91,7 @@ export class TabbySshProfiles {
             logins: [{ id: 'local', name: t('本机'), host: 'localhost', port: 22, user: localUser,
                 readOnly: true, key: localLoginKey(localUser), local: true }],
         }
-        for (const profile of await this.list()) {
+        for (const profile of await this.list(local.logins[0])) {
             if (profile.isTemplate || !profile.id) continue
             const resolved = this.profiles.getConfigProxyForProfile<SSHProfile>(profile)
             const { host, port, user } = resolved.options
@@ -148,12 +156,14 @@ export class TabbySshProfiles {
         return profile
     }
 
-    async connectLocal (login: RemoteLogin): Promise<void> {
+    async connectLocal (login: RemoteLogin, shellId?: string): Promise<void> {
         const profiles = await this.profiles.getProfiles({ includeBuiltin: true, clone: true })
-        const local = profiles.find(profile => !profile.isTemplate && matchesLocal(login, {profile}))
-            ?? (login.distribution ? {
+        const local = login.distribution
+            ? profiles.find(profile => !profile.isTemplate && matchesLocal(login, {profile})) ?? {
                 type: 'local', name: login.name, options: {command: 'wsl.exe', args: ['--distribution', login.distribution, '--cd', '~']},
-            } : profiles.find(profile => profile.type === 'local' && profile.isTemplate))
+            }
+            : profiles.find(p => this.isLocalShell(p) && (!shellId || p.id === shellId))
+                ?? (!shellId && profiles.find(p => p.type === 'local' && p.isTemplate))
         if (!local) throw new Error(t('找不到本地终端配置'))
         if (!await this.profiles.openNewTabForProfile(local)) throw new Error(t('无法创建工作区终端'))
     }
