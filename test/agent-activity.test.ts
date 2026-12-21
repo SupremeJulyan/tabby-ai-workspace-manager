@@ -102,3 +102,44 @@ test('batch operations use the command filter and registered tools remain valid'
     store.start(workspace,{name:'unknown_tool'})
     assert.equal(store.snapshot()[0].operation,'invalid')
 })
+
+test('stopping a batch or its active item cancels just that request and skips remaining commands', {timeout:10000}, async context => {
+    const directory = await mkdtemp(join(tmpdir(), 'arw-stop-'))
+    const audit = join(directory, 'audit.jsonl')
+    const scope = 'stop-batch'
+    const calls:string[] = []
+    let started:()=>void
+    const server = new ForwardingServer({workspace, activityScope:scope, list:async()=>({}), read:async()=>({}), write:async()=>({}),
+        async run(command, signal) {
+            calls.push(command)
+            if (command === 'sleep 10') {
+                started()
+                await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), {once:true}))
+            }
+            return {exitCode:0, stdout:command, stderr:''}
+        }
+    }, audit)
+    context.after(async()=>{ await server.stop(); agentActivity.clear(scope); await rm(directory,{recursive:true,force:true}) })
+    await server.start()
+    const request = async(name:string, args:object) => {
+        const response = await ipcFetch(server.connection, {method:'POST', body:JSON.stringify({name, arguments:{workspaceId:workspace.id, ...args}})})
+        return (await response.json() as any).result
+    }
+    for (const target of ['arw_cli_batch','run_remote_command']) {
+        const ready = new Promise<void>(resolve => {started=resolve})
+        const pending = request('arw_cli_batch',{operations:['sleep 10','echo skipped'].map(command=>({command:'exec',arguments:{command}}))})
+        await ready
+        const stop = agentActivity.snapshot(scope).find(entry=>entry.status==='running' && entry.operation===target)!.abort!
+        assert.equal((await request('run_remote_command',{command:'pwd'})).exitCode,0)
+        stop()
+        stop()
+        const result = await pending
+        assert.equal(result.code,'ARW_ABORTED')
+        assert.equal(result.exitCode,130)
+        assert.equal(result.retryable,false)
+        assert.ok(agentActivity.snapshot(scope).every(entry=>!entry.abort && entry.status!=='running'))
+    }
+    assert.deepEqual(calls,['sleep 10','pwd','sleep 10','pwd'])
+    assert.equal(agentActivity.snapshot(scope).filter(entry=>entry.status==='aborted').length,4)
+    assert.equal((await readFile(audit,'utf8')).match(/"outcome":"aborted"/g)?.length,4)
+})

@@ -13,6 +13,8 @@ import { registerActiveWorkspace, workspaceCatalogPath } from '../src/arw-cli/wo
 const execute = promisify(execFile);
 test('CLI endpoint authenticates, enforces workspace identity and handles CLI read/write/exec', async t => {
   const files = new Map([['file', 'before']]);
+  let started!:()=>void;
+  const running=new Promise<void>(resolve=>{started=resolve});
   let commandSignal: AbortSignal | undefined;
   const hash = (content: string) => `sftp-sha256:${createHash('sha256').update(content).digest('hex')}`;
   const server = new ForwardingServer({
@@ -29,6 +31,10 @@ test('CLI endpoint authenticates, enforces workspace identity and handles CLI re
     },
     async run(command, signal) {
       commandSignal = signal;
+      if (command === 'sleep 30') {
+        started();
+        await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
+      }
       const stdout = command.includes('realpath')
         ? `/project\n${command.includes('/project/file') ? '/project/file' : '/project'}\n`
         : command.startsWith('if test -f') ? String(Buffer.byteLength(files.get('file') ?? '')) : command;
@@ -86,6 +92,15 @@ test('CLI endpoint authenticates, enforces workspace identity and handles CLI re
   await assert.rejects(cli('read', 'file', '--id', 'other'), /Workspace is unavailable/);
   assert.equal((await cli('exec', '--id', 'one', '--raw', '--', 'pwd')).stdout, 'pwd');
   await assert.rejects(cli('exec', '--id', 'one', '--', 'fail'), (error: any) => error.code === 7);
+  const {agentActivity}=await import('../src/arw-cli/agent-activity');
+  const interrupted=assert.rejects(cli('exec','--id','one','--raw','--','sleep 30'),(error:any)=>{
+    assert.equal(error.code,130);
+    assert.equal(JSON.parse(error.stderr).code,'ARW_ABORTED');
+    return true;
+  });
+  await running;
+  agentActivity.snapshot().find(event=>event.command==='sleep 30')!.abort!();
+  await interrupted;
   const proxied=await execute(process.execPath,[resolve(__dirname,'../dist/arw.cjs'),'read','file','--id','one'],{
     env:{...process.env,TABBY_CONFIG_DIRECTORY:directory,NODE_USE_ENV_PROXY:'1',HTTP_PROXY:'http://127.0.0.1:1',HTTPS_PROXY:'http://127.0.0.1:1',ALL_PROXY:'http://127.0.0.1:1',NO_PROXY:''},
   });

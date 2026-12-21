@@ -195,5 +195,5 @@ main().catch(error => {
   const result = error instanceof RequestFailure ? error.result
     : failure(error instanceof Error ? error.message : String(error));
   console.error(JSON.stringify(result));
-  process.exitCode = 1;
+  process.exitCode = result.code === 'ARW_ABORTED' ? 130 : 1;
 });

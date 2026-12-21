@@ -538,7 +538,8 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         return Object.hasOwn(labels,event.operation)?labels[event.operation]:event.operation
     }
     activityState (event: AgentActivity): string {
-        return {running:t('执行中'), success:t('成功'), error:t('失败'), denied:t('已拦截')}[event.status]
+        if (event.aborting) return t('正在中止')
+        return {aborted:t('已中止'), running:t('执行中'), success:t('成功'), error:t('失败'), denied:t('已拦截')}[event.status]
     }
     async clearActivities (): Promise<void> {
         const scopes=this.currentActivityScopes

@@ -41,7 +41,7 @@ export interface Workspace {
   readByteRange?(path:string,offset:number,maxBytes:number,signal?:AbortSignal,forEditing?:boolean):Promise<Uint8Array>;
   write(path: string, content: string, expectedHash?: string): Promise<WorkspaceText>;
   writeCli?(path:string,content:string,expectedHash?:string,signal?:AbortSignal):Promise<WorkspaceText>;
-  run(command: string, signal?: AbortSignal, options?: {maxBytes?: number}): Promise<GitResult>;
+  run(command: string, signal?: AbortSignal, options?: {maxBytes?: number; interruptible?:boolean}): Promise<GitResult>;
   runGit?(args:string[],signal?:AbortSignal,options?:{maxBytes?:number}):Promise<GitResult>;
 }
 const childRoot = (root: string, input: string) => input === '.' ? root

@@ -210,6 +210,7 @@ export async function executeCaptured(
   handlers: ProcessOutputHandlers = {}
 ): Promise<CapturedProcessResult> {
   const command = await resolveExecutable(plan.command, plan.env);
+  signal?.throwIfAborted();
   const invocation = windowsCommandInvocation(command, plan.args);
   return new Promise<CapturedProcessResult>((resolve, reject) => {
     const child = spawn(invocation.command, invocation.args, {

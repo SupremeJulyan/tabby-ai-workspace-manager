@@ -25,7 +25,7 @@ export interface ForwardingBackend {
   readRange?(path:string,offset:number,length:number,signal:AbortSignal):Promise<Uint8Array>;
   read(path: string, signal: AbortSignal): Promise<unknown>;
   write(path: string, content: string, signal: AbortSignal, expectedHash?: string): Promise<unknown>;
-  run(command: string, signal: AbortSignal, options?: {maxBytes?: number}): Promise<unknown>;
+  run(command: string, signal: AbortSignal, options?: {maxBytes?: number; interruptible?:boolean}): Promise<unknown>;
   terminalOnly?():boolean;
   onRequestFinished?(operation:string,error?:unknown):void;
   git?(direction:'pull'|'push',path:string,signal:AbortSignal):Promise<unknown>;
@@ -58,7 +58,15 @@ function retainOutput(id:string,workspaceId:string,stdout:Buffer,stderr:Buffer){
   retainedBytes+=size
 }
 
+class ActivityAborted extends Error {
+  constructor() { super('ARW activity stopped by the user.'); }
+}
+
 function requestError(error:unknown) {
+  if (error instanceof ActivityAborted) return {
+    status:'error', code:'ARW_ABORTED', exitCode:130, retryable:false, message:error.message,
+    hint:'Do not retry automatically. Check for partial changes and any remaining remote processes.'
+  };
   if (!(error instanceof CommandPathError)) {
     const denied = error instanceof CommandPolicyError || error instanceof RemotePathError;
     const result = failure(policyErrorMessage(error), denied ? 'POLICY_DENIED' : undefined);
@@ -173,14 +181,16 @@ export class ForwardingServer {
 
   private restoringSnapshot = false;
 
-  private async invoke(input: { name?: unknown; arguments?: unknown }): Promise<unknown> {
+  private async invoke(input: { name?: unknown; arguments?: unknown }, parent = this.controller.signal): Promise<unknown> {
     if(this.restoringSnapshot)throw new Error('A snapshot restore is in progress');
     if(this.paused)throw new Error(t("转发正在重建，请稍后重试"));
     this.activeRequests++;
-    const activityId = agentActivity.start(this.backend.workspace, input, this.backend.activityScope);
+    const controller = new AbortController();
+    const signal = AbortSignal.any([parent, controller.signal]);
+    const activityId = agentActivity.start(this.backend.workspace, input, this.backend.activityScope,
+      () => controller.abort(new ActivityAborted()));
     try {
-      const signal=this.controller.signal
-      const result = await this.invokeAudited(input);
+      const result = await this.invokeAudited(input, signal, activityId);
       this.reportRequest(input.name);
       const value = result && typeof result === 'object' ? result as Record<string, unknown> : {};
       const before = value.snapshotId;
@@ -225,6 +235,10 @@ export class ForwardingServer {
       if(signal.aborted&&typeof before==='string')agentActivity.expireSnapshots([before])
       return result;
     } catch (error) {
+      if (error instanceof ActivityAborted) {
+        agentActivity.finish(activityId, requestError(error));
+        throw error;
+      }
       if(!(error instanceof CommandPolicyError)&&!(error instanceof RemotePathError)&&!(error instanceof CommandPathError))this.reportRequest(input.name,error);
       agentActivity.finish(activityId, undefined, error, error instanceof CommandPolicyError || error instanceof RemotePathError);
       throw error;
@@ -236,7 +250,7 @@ export class ForwardingServer {
     try{this.backend.onRequestFinished?.(operation,error)}catch{/* Status rendering must not change request results. */}
   }
 
-  private async invokeAudited(input: { name?: unknown; arguments?: unknown }): Promise<unknown> {
+  private async invokeAudited(input: { name?: unknown; arguments?: unknown }, signal: AbortSignal, activityId: number): Promise<unknown> {
     const args = input.arguments as Record<string, unknown> | undefined;
     const entry: AuditEntry = { workspaceId: this.backend.workspace.id,
       operation: typeof input.name === 'string' && Object.values(commands).some(command => command.tool === input.name) ? input.name : 'invalid',
@@ -246,20 +260,28 @@ export class ForwardingServer {
     await appendAudit(this.auditFile, entry);
     let result: unknown;
     try {
-      result = await this.invokeValidated(input);
-    } catch (error) {
       try {
-        await appendAudit(this.auditFile, {...entry, outcome: error instanceof CommandPolicyError || error instanceof RemotePathError ? 'denied' : 'failed'});
+        result = await this.invokeValidated(input, signal);
+        signal.throwIfAborted();
+      } finally {
+        agentActivity.endExecution(activityId);
+      }
+    } catch (error) {
+      const cause = signal.reason instanceof ActivityAborted ? signal.reason : error;
+      const outcome = cause instanceof ActivityAborted ? 'aborted'
+        : cause instanceof CommandPolicyError || cause instanceof RemotePathError ? 'denied' : 'failed';
+      try {
+        await appendAudit(this.auditFile, {...entry, outcome});
       } catch { throw new Error('Request failed and its final audit record could not be written. Check state before retrying mutations.'); }
-      throw error;
+      throw cause;
     }
     try { await appendAudit(this.auditFile, {...entry, outcome: 'completed'}); }
     catch { throw new Error('Operation may have completed but its final audit record could not be written. Do not automatically retry mutations.'); }
     return result;
   }
 
-  private async invokeValidated(input: { name?: unknown; arguments?: unknown }): Promise<unknown> {
-    this.controller.signal.throwIfAborted();
+  private async invokeValidated(input: { name?: unknown; arguments?: unknown }, signal: AbortSignal): Promise<unknown> {
+    signal.throwIfAborted();
     const workspace = this.backend.workspace;
     if (input.name === 'list_remote_workspaces') return { workspaces: [{
       workspaceId: workspace.id, workspaceRoot: workspace.root, host: workspace.host,
@@ -273,7 +295,6 @@ export class ForwardingServer {
     if (!spec) throw new Error('Unsupported CLI operation');
     const fields = ['remote_upload','remote_download'].includes(String(input.name)) ? ['action', 'path', 'transferId', 'data'] : spec.fields;
     if (Object.keys(values).some(key => key !== 'workspaceId' && !fields.includes(key))) throw new Error('Unsupported argument for this CLI operation');
-    const signal = this.controller.signal;
     switch (input.name) {
       case 'current_remote_file':
         return null;
@@ -381,12 +402,14 @@ export class ForwardingServer {
         const results: unknown[] = [];
         for (const [index, operation] of operations.entries()) {
           try {
-            const result = await this.invoke(operation);
+            signal.throwIfAborted();
+            const result = await this.invoke(operation, signal);
             const value = object(result);
             const ok = value.status !== 'error' && (value.exitCode === undefined || value.exitCode === 0);
             results.push({index, ok, result});
             if (!ok) break;
           } catch (error) {
+            if (error instanceof ActivityAborted) throw error;
             results.push({index, ok: false, result: requestError(error)});
             break;
           }
@@ -438,6 +461,7 @@ export class ForwardingServer {
         let remaining = integer(values.maxBytes, 65536, 1);
         const results: unknown[] = [];
         for (const request of values.requests) {
+          signal.throwIfAborted();
           const args = object(request);
           if (Object.keys(args).some(key => !commands.read.fields.includes(key))) throw new Error('Unsupported read argument');
           const result = object(await fileOperation(this.backend, 'remote_read', args, signal));
@@ -457,7 +481,8 @@ export class ForwardingServer {
         const command = text(values.command, 'command');
         assertCommandAllowed(command, workspace.root);
         await this.backend.validateCommand?.(command, signal);
-        const result = object(await this.backend.run(command, signal, {maxBytes: 8 * 1024 * 1024}));
+        signal.throwIfAborted();
+        const result = object(await this.backend.run(command, signal, {maxBytes: 8 * 1024 * 1024, interruptible:true}));
         signal.throwIfAborted();
         const captureTruncated=result.truncated===true;
         const completionKnown=typeof result.exitCode==='number';

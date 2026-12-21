@@ -18,6 +18,7 @@ export interface ExecChannel {
 }
 
 export interface ExecOptions {
+  interruptible?:boolean;
   operation?:string;signal?:AbortSignal;maxBytes?:number;timeoutMs?:number;input?:Uint8Array;
   inputReadyMarker?:string;onStdout?:(output:string)=>void;
 }
@@ -31,7 +32,27 @@ export async function executeChannel(
   // SSH runs requestExec through the account's login shell, which may be tcsh/fish.
   // Keep its command line single-line and free of POSIX expansions. Decode only
   // inside /bin/sh; the inner shell protects the trailer from exit/exec/syntax errors.
-  const body=`/bin/sh -c ${shellQuote(`cd -- ${shellQuote(cwd)} || exit $?\n${command}`)}\n`
+  const payload = shellQuote(`cd -- ${shellQuote(cwd)} || exit $?\n${command}`);
+  // arw exec has no stdin. Keep SSH stdin open as a cancellation pipe and
+  // isolate the command in a new session so the watcher can stop its group.
+  const watch = options.interruptible && !options.input;
+  const supervised = `exec 3<&0
+( read -r _ <&3 || kill -KILL -- "-$$" 2>/dev/null || kill -KILL "-$$" ) &
+watcher=$!
+/bin/sh -c "$1" </dev/null 3<&-
+status=$?
+kill "$watcher" 2>/dev/null
+wait "$watcher" 2>/dev/null
+exit "$status"`;
+  const run = watch
+    ? `set -- ${payload}
+if command -v setsid >/dev/null 2>&1; then
+  setsid /bin/sh -c ${shellQuote(supervised)} arw "$1"
+else
+  /bin/sh -c "$1" </dev/null
+fi`
+    : `/bin/sh -c ${payload}`;
+  const body=run+'\n'
     +`_arw_status=$?\nprintf '\\000${marker}:%s\\000' "$_arw_status"\nprintf '\\000${marker}:stderr\\000' >&2\nexit "$_arw_status"`;
   const encoded=body.replace(/[\\'!\x00-\x1f\x7f]/g,char=>`\\0${char.charCodeAt(0).toString(8).padStart(3,'0')}`);
   const script=`exec /bin/sh -c ${shellQuote('eval "$(printf "%b" "$1")"')} arw ${shellQuote(encoded)}`;
@@ -52,7 +73,9 @@ export async function executeChannel(
       clearTimeout(drainTimer);
       options.signal?.removeEventListener('abort', abort);
       subscriptions.forEach(subscription => subscription.unsubscribe());
-      void channel.close().catch(() => undefined);
+      if (watch && error) {
+        void channel.eof().catch(() => undefined).then(() => channel.close()).catch(() => undefined);
+      } else void channel.close().catch(() => undefined);
       if (error) { reject(error); return; }
       const output = Buffer.concat(stdout).toString('utf8');
       const errors=Buffer.concat(stderr).toString('utf8');
@@ -110,7 +133,7 @@ export async function executeChannel(
           await channel.write(options.input.subarray(offset, offset + 32768));
         }
       }
-      if (!settled) await channel.eof();
+      if (!settled && !watch) await channel.eof();
     }).catch(error=>{
       // A rejecting remote writer may close stdin before its error/trailer arrives.
       // Drain that result; never accept a successful exit after a failed upload.

@@ -6,7 +6,7 @@ import { redactSensitiveText } from '../shared/redact'
 export interface AuditEntry {
     workspaceId: string
     operation: string
-    outcome: 'requested'|'allowed'|'denied'|'completed'|'failed'
+    outcome: 'requested'|'allowed'|'denied'|'completed'|'failed'|'aborted'
     command?: string
     path?: string
     requestId: string

@@ -147,3 +147,21 @@ test('exec drains remote rejection after stdin EPIPE and never accepts a truncat
   incomplete.write=rejected.write;
   await assert.rejects(executeChannel(incomplete,'sleep 0.02; true','/tmp',{input:Buffer.from('payload'),timeoutMs:1000}),/EPIPE/);
 });
+
+test('interruptible SSH commands preserve exit status and stop child processes on cancellation',
+  {skip:process.platform !== 'linux' || spawnSync('setsid',['true']).status!==0,timeout:10000}, async context=>{
+    const root=await mkdtemp(join(tmpdir(),'arw-exec-stop-'))
+    context.after(()=>rm(root,{recursive:true,force:true}))
+    const normal=await executeChannel(channel(),'cat; printf done; exit 7',root,{interruptible:true})
+    assert.deepEqual(normal,{stdout:'done',stderr:'',exitCode:7})
+    const controller=new AbortController()
+    const run=executeChannel(channel(),'sleep 0.6 && touch late & echo ready; wait',root,{
+      interruptible:true,signal:controller.signal,onStdout(output){
+        if(output.includes('ready')) controller.abort()
+      }
+    })
+    await assert.rejects(run)
+    await new Promise(resolve=>setTimeout(resolve,900))
+    const {readdir}=await import('node:fs/promises')
+    assert.deepEqual(await readdir(root),[])
+})

@@ -3,12 +3,14 @@ import { commands } from './commands'
 import { redactSensitiveText } from '../shared/redact'
 import { leafName } from '../shared/workspace-name'
 
-export type ActivityStatus = 'running'|'success'|'error'|'denied'
+export type ActivityStatus = 'running'|'success'|'error'|'denied'|'aborted'
 export interface AgentActivity {
     terminalScope?: string
     id: number
     operation: string
     category: 'read'|'write'|'command'
+    abort?: () => void
+    aborting?: boolean
     status: ActivityStatus
     workspaceId: string
     root: string
@@ -50,7 +52,7 @@ export class AgentActivityStore {
         this.listeners.add(listener)
         return () => { this.listeners.delete(listener) }
     }
-    start (workspace: {id:string;root:string;host:string}, input: {name?:unknown;arguments?:unknown}, terminalScope?: string): number {
+    start (workspace: {id:string;root:string;host:string}, input: {name?:unknown;arguments?:unknown}, terminalScope?: string, abort?: () => void): number {
         const args = input.arguments && typeof input.arguments === 'object' ? input.arguments as Record<string, unknown> : {}
         const operation = typeof input.name === 'string' && Object.values(commands).some(command => command.tool === input.name) ? input.name : 'invalid'
         const event: AgentActivity = {terminalScope, id: ++this.sequence, operation,
@@ -58,10 +60,26 @@ export class AgentActivityStore {
             status: 'running', workspaceId: safeText(workspace.id), root: safeText(workspace.root), name: safeText(leafName(workspace.root)), host: safeText(workspace.host),
             startedAt: this.now(), command: typeof args.command === 'string' ? safeText(args.command) : undefined,
             path: typeof args.path === 'string' ? safeText(args.path) : undefined}
+        if (abort) event.abort = () => {
+            if (event.status !== 'running' || !event.abort) return
+            event.abort = undefined
+            event.aborting = true
+            abort()
+            this.emit()
+        }
         this.events.push(event)
-        if (this.events.length > this.limit) this.events.splice(0, this.events.length - this.limit)
+        this.trimHistory()
         this.emit()
         return event.id
+    }
+    private trimHistory (): void {
+        if (this.events.length <= this.limit) return
+        const index = this.events.findIndex(event => event.status !== 'running')
+        if (index >= 0) this.events.splice(index, 1)
+    }
+    endExecution (id: number): void {
+        const event = this.events.find(candidate => candidate.id === id)
+        if (event?.abort) event.abort = undefined
     }
     finish (id: number, result?: unknown, error?: unknown, denied = false, loadDiff?: () => Promise<string>, restore?: () => Promise<void>, owner?:object): void {
         const event = this.events.find(candidate => candidate.id === id)
@@ -75,7 +93,13 @@ export class AgentActivityStore {
             event.loadDiff = loadDiff
             event.restore = restore
         }
-        event.status = denied ? 'denied' : error !== undefined || value.status === 'error' || (Array.isArray(value.results) && value.results.some(result => result?.ok === false)) || (event.exitCode !== undefined && event.exitCode !== 0) ? 'error' : 'success'
+        event.abort = undefined
+        event.aborting = false
+        const failed = error !== undefined || value.status === 'error'
+            || (Array.isArray(value.results) && value.results.some(result => result?.ok === false))
+            || (event.exitCode !== undefined && event.exitCode !== 0)
+        event.status = value.code === 'ARW_ABORTED' ? 'aborted' : denied ? 'denied' : failed ? 'error' : 'success'
+        this.trimHistory()
         event.durationMs = Math.max(0, this.now() - event.startedAt)
         if (error !== undefined) event.error = safeText(error instanceof Error ? error.message : String(error))
         this.emit()
