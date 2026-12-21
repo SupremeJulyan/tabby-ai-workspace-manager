@@ -37,7 +37,7 @@ import { ArwEditorComponent } from './editor.component'
 import { refreshOpenedWorkspaceFiles } from '../services/opened-files.service'
 import { workspaceNames } from '../shared/workspace-name'
 import { activateWorkspacePanes } from '../shared/activate-workspace-panes'
-import { workspaceTerminalId } from '../shared/workspace-pane-visibility'
+import { setWorkspaceAiPanesSuppressed, workspaceTerminalId } from '../shared/workspace-pane-visibility'
 import { tileWorkspacePanes } from '../arw-ai-cli/tiling'
 import { wslDirectoryArguments } from '../shared/wsl-launch-directory'
 import { fileWorkspaceToken } from './file-recovery'
@@ -589,7 +589,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     get terminalMode():boolean {return Boolean(this.source&&isTerminalCommandMode(this.source))}
     commitMessages = new Map<string,string>()
     private browserWorkspace?: Workspace
-    private tabStates=new WeakMap<object,TabState>()
+    private tabStates=new WeakMap<object,Map<string,TabState>>()
     private workspaceTrees=new WeakMap<object,Map<string,{nodes:TreeNode[];relativePath:string}>>()
     private workspaceFilters=new WeakMap<object,Map<string,string>>()
     private rememberWorkspaceFilter():void {
@@ -602,6 +602,12 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         const context=this.projectContext(workspace)
         return JSON.stringify([context.kind,context.host,context.root])
     }
+    private workspaceStateKey(selection:WorkspaceSelection|null|undefined):string {
+        const workspace=selection?.workspace
+        if(!workspace)return ''
+        if(workspace.kind==='local')return 'local'
+        return `remote:${this.projectContext(workspace).host}`
+    }
     private rememberWorkspaceTree():void {
         if(!this.activeTab||!this.browserWorkspace||this.loading||this.relativePath)return
         let trees=this.workspaceTrees.get(this.activeTab)
@@ -609,6 +615,12 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         trees.set(this.workspaceTreeKey(this.browserWorkspace),{nodes:this.nodes.map(node=>({...node,loading:false})),relativePath:this.relativePath})
     }
     private activeTab?:object
+    private syncWorkspaceAiVisibility(hasWorkspace:boolean):void {
+        const active=this.app.activeTab
+        const split=active&&'getAllTabs' in active?active as SplitTabComponent:this.app.getParentTab?.(active as any)
+        if(!split||typeof split.getAllTabs!=='function')return
+        if(setWorkspaceAiPanesSuppressed(split,!hasWorkspace))tileWorkspacePanes(this.app,split,true)
+    }
     private browsingKey(selection:WorkspaceSelection|null):object|undefined{
         let tab:object|undefined=selection?.terminal
         const visited=new Set<object>()
@@ -642,7 +654,9 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     private saveActiveState(captureScroll=true):void{
         if(!this.activeTab||!this.selection?.workspace)return
-        this.tabStates.set(this.activeTab,this.stateSnapshot(captureScroll))
+        let states=this.tabStates.get(this.activeTab)
+        if(!states){states=new Map();this.tabStates.set(this.activeTab,states)}
+        states.set(this.workspaceStateKey(this.selection),this.stateSnapshot(captureScroll))
         const terminal=this.selection?.terminal
         if(terminal&&this.browserWorkspace)rememberWorkspace(terminal,this.breadcrumb,this.mode)
     }
@@ -670,7 +684,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         this.workspaceSwitchNotice=''
         this.fileSelection.clear();this.renamingPath=null;this.draggedItems=undefined
         this.treeAbort?.abort()
-        const state=this.tabStates.get(key)
+        const state=this.tabStates.get(key)?.get(this.workspaceStateKey(selection))
         if(!state){
             this.resetVisibleState()
             const saved=workspaceRecoveryState(selection.terminal)
@@ -771,6 +785,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             if(this.selection?.workspace&&!next?.workspace
                 &&next?.terminal===this.selection.terminal
                 &&(next?.hint===t('正在连接 SSH…')||next?.hint===t('等待来源终端重新连接 SSH…')||next?.hint?.startsWith(t`等待连接远程工作区：`))){return}
+            this.syncWorkspaceAiVisibility(Boolean(next?.workspace))
             if(tabChanged||!next?.workspace)this.saveActiveState()
             if((tabChanged||!next?.workspace)&&this.selection?.workspace)this.stopForwarding()
             if (!next?.workspace) {

@@ -841,6 +841,36 @@ test('saved remote workspaces are isolated by SSH identity and AI uses the saved
     } finally {tree.ngOnDestroy();await store.ngOnDestroy()}
 })
 
+test('workspace selection is restored per SSH account when accounts share a split',async()=>{
+    const {BehaviorSubject,Subject}=await import('rxjs')
+    const plugin=load(),current=new BehaviorSubject(null),split={},terminals=[{},{}]
+    const app={activeTab:split,getParentTab:tab=>terminals.includes(tab)?split:undefined}
+    const store={changed:new Subject(),list:()=>[]}
+    const tree=new plugin.TreeComponent({current},app,{info(){}},{disable:async()=>{}},{},{},{},store)
+    const selections=['alice','bob'].map((user,index)=>{
+        const remote={open:false,authUsername:user,profile:{options:{host:'host',port:22,user}}}
+        const workspace={id:user,kind:'remote',host:'host',root:`/home/${user}`,
+            identityKey:JSON.stringify([null,'host',22,user]),list:async()=>[]}
+        return {terminal:terminals[index],workspace,remote,hint:''}
+    })
+    try {
+        tree.refresh=async()=>{}
+        tree.render=()=>{}
+        tree.watchWorkspace=()=>{}
+        tree.updateDirectoryDisplay=async()=>{}
+        current.next(selections[0])
+        tree.browserWorkspace={kind:'local',root:'/alice-project',list:async()=>[]}
+        tree.activeProject='alice-project'
+        current.next(selections[1])
+        tree.browserWorkspace={kind:'local',root:'/bob-project',list:async()=>[]}
+        tree.activeProject='bob-project'
+        current.next(selections[0])
+        assert.equal(tree.activeProject,'alice-project')
+        current.next(selections[1])
+        assert.equal(tree.activeProject,'bob-project')
+    } finally {tree.ngOnDestroy()}
+})
+
 test('arw workspaces omits saved-only entries while the catalog preserves their identities',async()=>{
     const {mkdtemp,readFile,rm,stat,writeFile}=await import('node:fs/promises')
     const {tmpdir}=await import('node:os')

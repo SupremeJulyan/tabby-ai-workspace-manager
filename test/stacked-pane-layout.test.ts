@@ -5,7 +5,7 @@ import { openFilePane } from '../src/arw-tree/open-file-pane'
 import { tileWorkspacePanes } from '../src/arw-ai-cli/tiling'
 import { addAiCloseButton } from '../src/arw-ai-cli/close-button'
 import { selectedStackedPane, selectStackedPane, stackedHiddenPanes } from '../src/shared/pane-layout'
-import { workspaceHiddenPanes } from '../src/shared/workspace-pane-visibility'
+import { setWorkspaceAiPanesSuppressed, workspaceHiddenPanes } from '../src/shared/workspace-pane-visibility'
 
 class Container {
     orientation='h';children:any[]=[];ratios:number[]=[]
@@ -61,6 +61,21 @@ test('stacked files and AI panes keep their tiled placement and show exactly one
     assert.deepEqual(aiGrid.getAllTabs(),ai);assert.deepEqual(aiGrid.ratios,[0,0,1])
     assert.deepEqual(files.map(pane=>stackedHiddenPanes.has(pane)),[true,false,true])
     assert.deepEqual(ai.map(pane=>stackedHiddenPanes.has(pane)),[true,true,false])
+})
+
+test('AI terminal is removed from the layout without a workspace and restored after selection',()=>{
+    const terminal={},ai={profile:{options:{env:{ARW_WORKSPACE_ROOT:'/project'}}}}
+    let focused:any=ai
+    const split:any={root:new Container([terminal,ai]),getAllTabs(){return this.root.getAllTabs()},getFocusedTab:()=>focused,
+        focus(tab:any){focused=tab},maximize(){},layout(){}}
+    const app:any={activeTab:split,emitTabsChanged(){}}
+    setWorkspaceAiPanesSuppressed(split,true)
+    assert.equal(tileWorkspacePanes(app,split,true),true)
+    assert.equal(area(split.root,ai),0)
+    assert.equal(focused,terminal)
+    setWorkspaceAiPanesSuppressed(split,false)
+    assert.equal(tileWorkspacePanes(app,split,true),true)
+    assert.ok(area(split.root,ai)>0)
 })
 
 test('stacked and tiled groups are independently selectable',()=>{

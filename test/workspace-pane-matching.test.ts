@@ -103,3 +103,15 @@ test('launching an AI for a nested project selects its AI group without switchin
     updateWorkspaceVisibility(split,[file,parent,child,other])
     assert.deepEqual([file,parent,child,other].map(p=>workspaceHiddenPanes.has(p)),[false,true,false,true])
 })
+
+test('AI panes stay hidden without a selected workspace and return when one is selected',async()=>{
+    const {setWorkspaceAiPanesSuppressed,selectPaneWorkspace,updateWorkspaceVisibility,workspaceHiddenPanes}=await import('../src/shared/workspace-pane-visibility')
+    const workspace={kind:'local' as const,root:'/project'}
+    const split={},terminal={},ai={profile:{options:{env:{ARW_WORKSPACE_ROOT:'/project',ARW_WORKSPACE_KIND:'local'}}}}
+    setWorkspaceAiPanesSuppressed(split,true)
+    updateWorkspaceVisibility(split,[terminal,ai])
+    assert.equal(workspaceHiddenPanes.has(ai),true)
+    selectPaneWorkspace(split,workspace)
+    updateWorkspaceVisibility(split,[terminal,ai])
+    assert.equal(workspaceHiddenPanes.has(ai),false)
+})

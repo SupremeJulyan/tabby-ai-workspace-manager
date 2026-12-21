@@ -3,7 +3,16 @@ import { isAiPane, isFilePane, paneMatchesWorkspace, paneWorkspace, type Workspa
 const aiWorkspaces=new WeakMap<object,WorkspacePaneIdentity>()
 const fileWorkspaces=new WeakMap<object,WorkspacePaneIdentity>()
 const selectedTerminals=new WeakMap<object,object>()
+const aiPaneSuppressedSplits=new WeakSet<object>()
 export const workspaceHiddenPanes=new WeakSet<object>()
+
+export function setWorkspaceAiPanesSuppressed(split:object,suppressed:boolean):boolean {
+    const current=aiPaneSuppressedSplits.has(split)
+    if(current===suppressed)return false
+    if(suppressed)aiPaneSuppressedSplits.add(split)
+    else aiPaneSuppressedSplits.delete(split)
+    return true
+}
 
 export function workspaceTerminalId(pane:unknown):string|undefined {
     const options=(pane as {profile?:{options?:{arwProjectWorkspaceId?:string;__getValue?:(key:string)=>unknown}}})?.profile?.options
@@ -20,6 +29,7 @@ export function selectedWorkspaceTerminal(split:object):object|undefined {
 }
 
 export function selectPaneWorkspace(split:object,workspace:WorkspacePaneIdentity):void {
+    setWorkspaceAiPanesSuppressed(split,false)
     aiWorkspaces.set(split,workspace)
     fileWorkspaces.set(split,workspace)
 }
@@ -39,6 +49,7 @@ export function selectAiWorkspace(split:object,pane:object):void {
 export function updateWorkspaceVisibility(split:object,panes:object[]):void {
     const aiWorkspace=aiWorkspaces.get(split)
     const fileWorkspace=fileWorkspaces.get(split)
+    const suppressAi=aiPaneSuppressedSplits.has(split)
     const managed=panes.filter(workspaceTerminalId)
     const selected=selectedTerminals.get(split)
     const anchor=panes.find(pane=>!workspaceTerminalId(pane)&&!isAiPane(pane)&&!isFilePane(pane))
@@ -46,7 +57,7 @@ export function updateWorkspaceVisibility(split:object,panes:object[]):void {
     for(const pane of panes){
         const hiddenTerminal=managed.length>0&&pane!==terminal&&(workspaceTerminalId(pane)||pane===anchor)
         const workspace=isAiPane(pane)?aiWorkspace:isFilePane(pane)?fileWorkspace:undefined
-        if(hiddenTerminal||(workspace&&!paneMatchesWorkspace(pane,workspace)))workspaceHiddenPanes.add(pane)
+        if(hiddenTerminal||(suppressAi&&isAiPane(pane))||(workspace&&!paneMatchesWorkspace(pane,workspace)))workspaceHiddenPanes.add(pane)
         else workspaceHiddenPanes.delete(pane)
     }
 }
