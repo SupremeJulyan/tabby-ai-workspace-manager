@@ -21,7 +21,7 @@ export interface EditorDocument extends CompletionDocument {
 }
 
 export const codeEditorSelectionStyle={
-    backgroundColor:'#549cea55',
+    backgroundColor:'var(--arw-selection,#88888888)',
     color:'var(--theme-fg,currentColor)'
 }
 
@@ -34,7 +34,8 @@ const theme=EditorView.theme({
     '.cm-cursor':{borderLeftColor:'var(--theme-fg,currentColor)'},
     '.cm-gutters':{backgroundColor:'var(--theme-bg,#202124)',color:'var(--diff-muted)',borderRight:'1px solid var(--diff-border)'},
     '.cm-activeLine,.cm-activeLineGutter':{backgroundColor:'#73a9ed12'},
-    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':codeEditorSelectionStyle,
+    // Match CodeMirror's focused selector. drawSelection hides native selection.
+    '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, & .cm-selectionLayer .cm-selectionBackground':codeEditorSelectionStyle,
     '.cm-matchingBracket,.cm-selectionMatch':{backgroundColor:'#73a9ed44'},
     '.cm-tooltip':{backgroundColor:'var(--theme-bg,#202124)',color:'var(--theme-fg,#ddd)',border:'1px solid var(--diff-border)',borderRadius:'5px',boxShadow:'0 4px 14px #0003'},
     '.cm-tooltip-autocomplete > ul':{fontFamily:'var(--arw-font-family,monospace)',maxHeight:'14em'},

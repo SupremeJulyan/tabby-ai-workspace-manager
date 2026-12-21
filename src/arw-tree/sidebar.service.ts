@@ -5,7 +5,7 @@ import { SCROLLBAR_STYLES } from '../shared/scrollbar-styles'
 import { SPLIT_DIVIDER_STYLES } from '../shared/split-divider-styles'
 import { t } from '../shared/i18n'
 import { ApplicationRef, ComponentFactoryResolver, ComponentRef, Injectable, Injector, NgZone } from '@angular/core'
-import { AppService, ConfigService, NotificationsService } from 'tabby-core'
+import { AppService, ConfigService, NotificationsService, ThemesService } from 'tabby-core'
 import { ArwTreeComponent } from './tree.component'
 import { applyArwFont } from './fonts'
 import { ArwEditorComponent } from './editor.component'
@@ -61,6 +61,14 @@ export class SidebarService {
             host.append(style)
             content.classList.add('arw-tree-layout');content.prepend(host)
             this.container=content
+            const themes=this.injector.get(ThemesService,null)
+            const syncSelection=()=>{
+                const scheme=themes?._getActiveColorScheme?.() ?? this.config?.store?.terminal?.colorScheme
+                content.style.setProperty('--arw-selection',scheme?.selection ?? '#88888888')
+            }
+            syncSelection()
+            if(themes?.themeChanged$)this.subscriptions.push(themes.themeChanged$.subscribe(syncSelection))
+            if(this.config)this.subscriptions.push(this.config.changed$.subscribe(syncSelection))
             this.component.changeDetectorRef.detectChanges()
             const resize=document.createElement('div')
             resize.className='arw-tree-resizer'
@@ -103,6 +111,7 @@ export class SidebarService {
         applyArwFont(document.documentElement,terminal)
     }
     ngOnDestroy():void {
+        this.container?.style.removeProperty('--arw-selection')
         this.smallScreen?.dispose()
         this.focusSubscription?.unsubscribe()
         this.subscriptions.forEach(subscription=>subscription.unsubscribe())

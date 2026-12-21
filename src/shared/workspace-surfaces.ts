@@ -1,6 +1,9 @@
 // Tabby derives --body-bg from the active terminal scheme, including vibrancy.
 // Paint it once. Stacking translucent backgrounds changes the resulting RGB.
 export const WORKSPACE_SURFACES = `
+arw-preview ::selection, arw-editor :not(.cm-editor *)::selection {
+    background-color: var(--arw-selection,#88888888);
+}
 body:not([data-liquid-glass-theme]) app-root .arw-tree-layout {
     --arw-pane-radius: 12px;
     background: var(--body-bg,var(--theme-bg,#23262d)) !important;
