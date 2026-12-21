@@ -1296,14 +1296,21 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     get canSetupGit ():boolean {
         return this.gitScanCompleted&&this.gitScope===this.currentGitScope()&&!this.gitLoading&&!this.error&&(this.currentDirectoryWorkspace()?.kind==='local'||this.canForward)
     }
+    get currentDirectoryIsRepository():boolean {
+        const workspace=this.currentDirectoryWorkspace()
+        if(!workspace)return false
+        const paths=workspacePath(workspace.kind)
+        return this.repositories.some(repo=>paths.relative(workspace.root,repo.root)==='')
+    }
     openGitSetup (mode:'init'|'clone'):void {
-        if(!this.canSetupGit||this.gitSetupBusy)return
+        if(!this.canSetupGit||this.gitSetupBusy||(mode==='init'&&this.currentDirectoryIsRepository))return
         this.gitSetupMode=mode;this.gitSetupRoot=this.breadcrumb;this.gitSetupError='';this.gitSetupProgress='';this.rememberIfTabbed();this.render()
     }
     closeGitSetup ():void {if(!this.gitSetupBusy){this.gitSetupMode=null;this.gitSetupError='';this.rememberIfTabbed();this.render()}}
     cancelGitSetup ():void {this.gitSetupController?.abort()}
     async submitGitSetup ():Promise<void> {
         if(this.gitSetupBusy||!this.gitSetupMode)return
+        if(this.gitSetupMode==='init'&&this.currentDirectoryIsRepository){this.closeGitSetup();return}
         const workspace=this.currentDirectoryWorkspace(),remote=this.selection?.remote,tab=this.source
         if(!workspace||(workspace.kind==='remote'&&(!remote?.open||!tab||!isSshTab(tab)))||this.breadcrumb!==this.gitSetupRoot){this.gitSetupError=t('当前目录已变化，请重新打开表单');this.render();return}
         const version=this.version,tabKey=this.activeTab,scope=this.currentGitScope(),mode=this.gitSetupMode
