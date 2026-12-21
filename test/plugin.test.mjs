@@ -920,6 +920,39 @@ test('arw workspaces omits saved-only entries while the catalog preserves their 
     } finally {await rm(directory,{recursive:true,force:true})}
 })
 
+test('arw workspaces keeps live forwarding when another Tabby window refreshes the catalog',async()=>{
+    const {mkdtemp,rm}=await import('node:fs/promises')
+    const {tmpdir}=await import('node:os'),{join}=await import('node:path')
+    const {execFile}=await import('node:child_process'),{promisify}=await import('node:util')
+    const {Subject}=await import('rxjs')
+    const execute=promisify(execFile),directory=await mkdtemp(join(tmpdir(),'arw-multi-window-'))
+    const plugin=load(),config={store:{omw:{projects:{}}},async save(){}}
+    const provider=plugin.default.ngModule.providers.find(entry=>entry.useFactory)
+    const platform={getConfigPath:()=>join(directory,'config.yaml')}
+    const first=provider.useFactory(config,platform),second=provider.useFactory(config,platform)
+    const env={...process.env,TABBY_CONFIG_DIRECTORY:directory};delete env.ARW_CONFIG
+    const cli=async()=>JSON.parse((await execute(process.execPath,[cliEntry,'workspaces'],{env})).stdout)
+    const remote={open:true,ssh:{},profile:{options:{host:'fixture',port:22,user:'alice'}},authUsername:'alice',
+        willDestroy$:new Subject(),ref(){},unref(){}}
+    const workspace={kind:'remote',host:JSON.stringify(['fixture',22,'alice']),root:'/project',
+        list:async()=>[],read:async()=>({content:'',hash:'test'}),writeCli:async()=>({written:true}),
+        run:async()=>({stdout:'',stderr:'',exitCode:0})}
+    try {
+        const project=await first.add(workspace,'/project')
+        await first.open(project,workspace,remote)
+        assert.equal(first.sessionPhase(remote),'forwarding')
+        assert.equal((await cli()).workspaces.length,1)
+        await second.syncCatalog()
+        assert.equal(first.sessionPhase(remote),'forwarding')
+        assert.equal((await cli()).workspaces.length,1,'a catalog refresh by another window must not hide a live forward')
+        await first.close(project.id)
+        assert.equal((await cli()).workspaces.length,0,'closing the live forward removes it from the CLI list')
+    } finally {
+        await first.ngOnDestroy();await second.ngOnDestroy()
+        await rm(directory,{recursive:true,force:true})
+    }
+})
+
 test('saved workspace forwarding routes CLI by ID, survives other entries, and closes on deletion or SSH disconnect',{skip:process.platform==='win32'},async()=>{
     const {mkdtemp,mkdir,writeFile,readFile,access,rm}=await import('node:fs/promises')
     const {tmpdir}=await import('node:os'),{join,basename,sep}=await import('node:path')

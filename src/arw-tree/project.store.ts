@@ -197,13 +197,13 @@ export class ProjectStore {
                     await this.cleanup(entry);await this.syncCatalog();return
                 }
                 entry.configPath=configPath
-                if(transient){
-                    entry.unregister=await registerActiveWorkspace(this.catalogFile??workspaceCatalogPath(),{
-                        workspaceId:project.id,workspaceRoot:workspace.root,name:project.name,host:workspace.host,
-                        port:remote?.profile.options.port??22,user:remote?.authUsername??remote?.profile.options.user,
-                        status:'forwarded',configPath,
-                    })
-                }else await this.syncCatalog()
+                const profileOptions=remote?.profile?.options
+                entry.unregister=await registerActiveWorkspace(this.catalogFile??workspaceCatalogPath(),{
+                    workspaceId:project.id,workspaceRoot:workspace.root,name:project.name,host:workspace.host,
+                    port:profileOptions?.port??22,user:remote?.authUsername??profileOptions?.user,
+                    status:'forwarded',configPath,
+                })
+                if(!transient)await this.syncCatalog()
                 if(cancelled()){
                     await this.cleanup(entry);await this.syncCatalog();return
                 }

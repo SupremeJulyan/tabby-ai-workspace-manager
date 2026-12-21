@@ -52,10 +52,10 @@ export async function readWorkspaceCatalog (file = workspaceCatalogPath()): Prom
         catch(error) { if ((error as NodeJS.ErrnoException).code==='ENOENT') continue; throw error }
         if (!Number.isSafeInteger(entry.pid) || !entry.pid || entry.pid<1 || typeof entry.workspaceId!=='string' || typeof entry.configPath!=='string' || typeof entry.workspaceRoot!=='string' || typeof entry.host!=='string' || typeof entry.name!=='string' || entry.status!=='forwarded') throw new Error('Invalid active workspace catalog')
         try { process.kill(entry.pid,0) } catch (error) { if ((error as NodeJS.ErrnoException).code==='ESRCH') continue; throw error }
-        if (!catalog.workspaces.some((saved:SavedWorkspace)=>saved.workspaceId===entry.workspaceId)) {
-            const {pid:_pid,...workspace}=entry
-            catalog.workspaces.push(workspace)
-        }
+        const {pid:_pid,...workspace}=entry
+        const existing=catalog.workspaces.findIndex((saved:SavedWorkspace)=>saved.workspaceId===entry.workspaceId)
+        if(existing<0)catalog.workspaces.push(workspace)
+        else catalog.workspaces[existing]=workspace
     }
     return {workspaces:catalog.workspaces
         .filter((entry:SavedWorkspace & {kind?:string})=>entry.kind!=='local')
