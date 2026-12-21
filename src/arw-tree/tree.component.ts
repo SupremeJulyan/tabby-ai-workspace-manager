@@ -29,6 +29,7 @@ import { GitTasksService } from '../services/git-tasks.service'
 import { AiLauncherService } from '../arw-ai-cli/launcher.service'
 import { remoteWorkspace } from '../adapters/remote-workspace'
 import { uploadSftpItems } from '../adapters/sftp-upload'
+import { localFilePaths, uploadLocalItems } from './local-upload'
 import { downloadSftpItem } from '../adapters/sftp-download'
 import { isSshTab, SSHTabComponent } from '../adapters/ssh-compat'
 import { ArwPreviewComponent } from './preview.component'
@@ -131,7 +132,14 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         finally{this.fileActionBusy=false;this.render()}
     }
     private createMenuItems(workspace:Workspace,directory:string) {
-        return [false,true].map(isDirectory=>({label:isDirectory?t('新建文件夹'):t('新建文件'),enabled:!this.fileActionBusy,click:()=>this.beginCreate(workspace,directory,isDirectory)}))
+        const items=[false,true].map(isDirectory=>({label:isDirectory?t('新建文件夹'):t('新建文件'),enabled:!this.fileActionBusy,click:()=>this.beginCreate(workspace,directory,isDirectory)}))
+        if(workspace.kind==='local'&&!this.terminalMode){
+            for(const folder of [false,true])items.push({
+                label:folder?t('上传文件夹'):t('上传文件'),enabled:this.canUpload,
+                click:()=>{void this.uploadItems(workspace,directory,folder?'folder':'files')},
+            })
+        }
+        return items
     }
     private draggedItems?:{workspace:Workspace;paths:string[]}
     private fileScrollPositions=new WeakMap<object,Map<string,number>>()
@@ -240,8 +248,9 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     dropTarget: string|null = null
     private uploadController?: AbortController
     get canUpload (): boolean {
-        return !!this.selection?.remote?.open && !this.terminalMode && !this.uploadBusy
-            && (this.browserWorkspace ?? this.selection?.workspace)?.kind === 'remote'
+        const workspace=this.browserWorkspace ?? this.selection?.workspace
+        return !this.terminalMode && !this.uploadBusy && !this.fileActionBusy &&
+            (workspace?.kind==='local'||(workspace?.kind==='remote'&&!!this.selection?.remote?.open))
     }
     dragLocalFiles (event: DragEvent, node?: TreeNode): void {
         if(event.dataTransfer?.types.includes('application/x-arw-tree-items')){
@@ -272,15 +281,27 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             return
         }
         if (!this.canUpload || !event.dataTransfer) return
-        const workspace = this.browserWorkspace ?? this.selection?.workspace, remote = this.selection?.remote
-        if (!workspace || !remote) return
+        const workspace = this.browserWorkspace ?? this.selection?.workspace
+        if (!workspace) return
         const target = node?.directory && !node.symlink ? node.path : this.relativePath || '.'
+        await this.uploadItems(workspace,target,event)
+    }
+    private async uploadItems(workspace:Workspace,target:string,input:DragEvent|'folder'|'files'):Promise<void>{
+        if(!this.canUpload || workspace!==(this.browserWorkspace??this.selection?.workspace))return
+        const remote=this.selection?.remote
         const tab = this.activeTab, version = this.version
         const controller = new AbortController()
         this.uploadController = controller; this.uploadBusy = true; this.error = ''; this.render()
         try {
-            const items = await this.platform.startUploadFromDragEvent(event, true)
-            await uploadSftpItems(remote, workspace, [items], target, controller.signal, name => {this.uploadPath = name; this.render()})
+            const progress=(name:string)=>{this.uploadPath=name;this.render()}
+            if(workspace.kind==='local'){
+                const sources=input==='folder'?[await this.platform.pickDirectory()].filter(Boolean)
+                    :input==='files'?await this.platform.startUpload({multiple:true}):localFilePaths(input.dataTransfer!.files)
+                if(sources.length)await uploadLocalItems(workspace.root,target,sources,controller.signal,progress)
+            }else if(remote&&typeof input!=='string'){
+                const items=await this.platform.startUploadFromDragEvent(input,true)
+                await uploadSftpItems(remote,workspace,[items],target,controller.signal,progress)
+            }
         } catch (error) {
             if (!controller.signal.aborted) this.notifications.error(t('上传失败'), String(error))
         } finally {

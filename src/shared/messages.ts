@@ -106,6 +106,7 @@ export const englishMessages: Record<string,string> = {
     "重新加载": "Reload",
     "核对远端文件": "Verify remote file",
     "上传文件": "Upload files",
+    "上传文件夹": "Upload folder",
     "下载文件": "Download files",
     "通过本地 Git 拉取": "Pull through local Git",
     "通过本地 Git 推送": "Push through local Git",
