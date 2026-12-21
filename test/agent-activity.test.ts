@@ -103,6 +103,19 @@ test('batch operations use the command filter and registered tools remain valid'
     assert.equal(store.snapshot()[0].operation,'invalid')
 })
 
+test('download and path-based ARW operations appear as file changes in activity',()=>{
+    const store=new AgentActivityStore()
+    const download=store.start(workspace,{name:'remote_download',arguments:{action:'open-read',path:'/project/archive.zip'}})
+    const move=store.start(workspace,{name:'remote_move',arguments:{sourcePath:'/project/old.txt',targetPath:'/project/new.txt'}})
+    const events=store.snapshot()
+    assert.equal(events[0].category,'write')
+    assert.equal(events[0].path,'/project/old.txt → /project/new.txt')
+    assert.equal(events[1].category,'write')
+    assert.equal(events[1].path,'/project/archive.zip')
+    store.finish(download)
+    store.finish(move)
+})
+
 test('stopping a batch or its active item cancels just that request and skips remaining commands', {timeout:10000}, async context => {
     const directory = await mkdtemp(join(tmpdir(), 'arw-stop-'))
     const audit = join(directory, 'audit.jsonl')

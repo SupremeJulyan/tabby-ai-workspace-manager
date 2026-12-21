@@ -55,11 +55,16 @@ export class AgentActivityStore {
     start (workspace: {id:string;root:string;host:string}, input: {name?:unknown;arguments?:unknown}, terminalScope?: string, abort?: () => void): number {
         const args = input.arguments && typeof input.arguments === 'object' ? input.arguments as Record<string, unknown> : {}
         const operation = typeof input.name === 'string' && Object.values(commands).some(command => command.tool === input.name) ? input.name : 'invalid'
+        const pathValue = (key:string):string|undefined => typeof args[key] === 'string' ? args[key] : undefined
         const event: AgentActivity = {terminalScope, id: ++this.sequence, operation,
-            category: ['run_remote_command','arw_cli_batch'].includes(operation) ? 'command' : ['remote_write', 'remote_edit', 'remote_create', 'remote_create_file', 'remote_create_dir', 'remote_delete', 'remote_chmod', 'remote_move', 'remote_upload', 'remote_git_pull', 'remote_git_push'].includes(operation) ? 'write' : 'read',
+            category: ['run_remote_command','arw_cli_batch'].includes(operation) ? 'command' : ['remote_write', 'remote_edit', 'remote_create', 'remote_create_file', 'remote_create_dir', 'remote_delete', 'remote_chmod', 'remote_move', 'remote_upload', 'remote_download', 'remote_git_pull', 'remote_git_push'].includes(operation) ? 'write' : 'read',
             status: 'running', workspaceId: safeText(workspace.id), root: safeText(workspace.root), name: safeText(leafName(workspace.root)), host: safeText(workspace.host),
             startedAt: this.now(), command: typeof args.command === 'string' ? safeText(args.command) : undefined,
-            path: typeof args.path === 'string' ? safeText(args.path) : undefined}
+            path: ['path', 'remotePath', 'sourcePath', 'targetPath', 'localPath']
+                .map(pathValue)
+                .filter((value):value is string => value !== undefined)
+                .map(safeText)
+                .join(' → ') || undefined}
         if (abort) event.abort = () => {
             if (event.status !== 'running' || !event.abort) return
             event.abort = undefined
