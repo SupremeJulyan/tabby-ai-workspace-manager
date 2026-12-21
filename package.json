@@ -1,6 +1,6 @@
 {
   "name": "tabby-ai-workspace-manager",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "本地、WSL、SSH 工作区均可加入 AI 工作区，AI 终端自动定位项目；无需手动配置工作区提示词或在远程安装 AI。支持文件编辑、传输、预览与 Git。 / Add local, WSL, and SSH workspaces to AI workspaces. AI terminals automatically locate each project, with no manual workspace prompt or remote AI installation. Includes file editing, transfers, previews, and Git.",
   "keywords": [
     "tabby-plugin",
