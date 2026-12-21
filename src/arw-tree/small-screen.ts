@@ -1,9 +1,6 @@
 import type { AppService, BaseTabComponent, ConfigService, SplitTabComponent } from 'tabby-core'
 import { tileWorkspacePanes } from '../arw-ai-cli/tiling'
-import { collapsedAiPanes } from '../arw-ai-cli/collapsed-panes'
-import { stackedHiddenPanes } from '../shared/pane-layout'
-import { workspaceHiddenPanes } from '../shared/workspace-pane-visibility'
-import { paneScreenLayer, registerSmallScreen, selectedScreenLayer, selectScreenLayer, type ScreenLayer } from '../shared/small-screen'
+import { visibleInLayer, paneScreenLayer, registerSmallScreen, selectedScreenLayer, selectScreenLayer, type ScreenLayer } from '../shared/small-screen'
 import { observeArwLocale, t } from '../shared/i18n'
 
 function paneHost(tab: BaseTabComponent): HTMLElement | undefined {
@@ -28,6 +25,7 @@ export class SmallScreenController {
     private paneIds=new WeakMap<object,number>()
     private nextId=0
     private current?:BaseTabComponent
+    private previousPane?:BaseTabComponent
     private touched=new Set<HTMLElement>()
 
     constructor(private app:AppService,private config:ConfigService|undefined,private container:HTMLElement,private changed:()=>void){
@@ -52,7 +50,7 @@ export class SmallScreenController {
                 const layer=paneScreenLayer(pane)
                 // Tabby restores terminal focus after native menus and dialogs close.
                 // A hidden main terminal must not replace the user's selected view.
-                if(layer==='terminal'&&selectedScreenLayer(this.current!)!=='terminal')return
+                if(layer==='terminal'&&selectedScreenLayer(this.current!)!=='terminal'){this.schedule();return}
                 selectScreenLayer(this.current!,layer)
                 this.schedule()
             })
@@ -91,6 +89,24 @@ export class SmallScreenController {
             this.container.classList.toggle('arw-small-screen',this.active)
             this.render()
             this.changed()
+            if(this.active&&tab&&'getAllTabs' in tab){
+                const split=tab as SplitTabComponent
+                const focused=split.getFocusedTab()
+                const target=focused&&visibleInLayer(focused,this.layer)?focused:panes.find(pane=>visibleInLayer(pane,this.layer))
+                if(target&&target!==focused)split.focus(target)
+                // Tabby selects the pane, but does not focus an editor's content.
+                // Never take focus from the path field, search box or a dialog.
+                const active=document.activeElement
+                if(active===document.body||active?.closest('.arw-layer-hidden,.arw-workspace-hidden,.arw-stacked-hidden')){
+                    if(!target)this.nav.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true})
+                    else if(this.layer==='files'&&(target!==this.previousPane||focused!==target)){
+                        const host=paneHost(target)
+                        const editor=host?.querySelector<HTMLElement>('.markdown-preview,.cm-content')
+                        if(editor?.getClientRects().length)editor.focus({preventScroll:true})
+                    }
+                }
+                this.previousPane=target
+            }else this.previousPane=undefined
         }finally{this.arranging=false}
     }
     private render():void {
@@ -107,7 +123,7 @@ export class SmallScreenController {
             button.onclick=()=>this.select(layer)
             return button
         }))
-        if(this.layer!=='files'&&!this.panes().some(pane=>paneScreenLayer(pane)===this.layer&&!workspaceHiddenPanes.has(pane)&&!collapsedAiPanes.has(pane)&&!stackedHiddenPanes.has(pane))){
+        if(this.layer!=='files'&&!this.panes().some(pane=>visibleInLayer(pane,this.layer))){
             this.empty.textContent=this.layer==='ai'?t('暂无 AI 终端'):t('暂无主终端')
             this.empty.hidden=false
         }
@@ -117,11 +133,6 @@ export class SmallScreenController {
         if(!this.active||!tab)return
         selectScreenLayer(tab,layer)
         this.refresh()
-        const pane=this.panes().find(pane=>paneScreenLayer(pane)===layer&&!workspaceHiddenPanes.has(pane)&&!collapsedAiPanes.has(pane)&&!stackedHiddenPanes.has(pane))
-        if(pane&&'focus' in tab&&'getAllTabs' in tab){
-            this.arranging=true
-            try{(tab as SplitTabComponent).focus(pane)}finally{this.arranging=false}
-        }
     }
     dispose():void {
         clearTimeout(this.timer);this.focusSubscription?.unsubscribe()

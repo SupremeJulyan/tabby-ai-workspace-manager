@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Window } from 'happy-dom'
 import { Subject } from 'rxjs'
 import { SmallScreenController } from '../src/arw-tree/small-screen'
-import { paneScreenLayer, selectedScreenLayer } from '../src/shared/small-screen'
+import { paneScreenLayer, selectedScreenLayer, visibleInLayer } from '../src/shared/small-screen'
 
 class Container {
     orientation='h';children:any[]=[];ratios:number[]=[]
@@ -29,12 +29,18 @@ test('three full-size layers switch without replacing sessions, follow new files
     try{
         await tick()
         assert.equal(area(split.root,file),1);assert.equal(area(split.root,source),0)
+        const {workspaceHiddenPanes}=await import('../src/shared/workspace-pane-visibility')
+        workspaceHiddenPanes.add(file)
+        assert.equal(visibleInLayer(file,'files'),false)
+        workspaceHiddenPanes.delete(file)
+        assert.equal(visibleInLayer(file,'files'),true)
         // Native delete confirmations and context menus restore main-terminal focus.
         // Keep the explorer visible, including when a confirmation is cancelled.
         for(let i=0;i<2;i++){
             split.focus(source);await tick()
             assert.equal(selectedScreenLayer(split),'files')
             assert.equal(controller.layer,'files')
+            assert.equal(focused,file)
             assert.equal(area(split.root,file),1)
             assert.equal(source.hostView.rootNodes[0].classList.contains('arw-layer-hidden'),true)
         }
@@ -45,6 +51,7 @@ test('three full-size layers switch without replacing sessions, follow new files
         assert.equal(area(split.root,ai),1);assert.equal(focused,ai)
         split.focus(source);await tick()
         assert.equal(selectedScreenLayer(split),'ai')
+        assert.equal(focused,ai)
         assert.equal(area(split.root,ai),1)
         // Opening a file focuses its layer automatically.
         const next=make({arwFilePane:true});split.root.children.push(next);split.root.ratios.push(0)

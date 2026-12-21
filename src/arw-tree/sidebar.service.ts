@@ -1,3 +1,4 @@
+import { visibleInLayer } from '../shared/small-screen'
 import { SmallScreenController, SMALL_SCREEN_STYLES } from './small-screen'
 import { SCROLLBAR_STYLES } from '../shared/scrollbar-styles'
 import { SPLIT_DIVIDER_STYLES } from '../shared/split-divider-styles'
@@ -120,7 +121,7 @@ export class SidebarService {
         const visible=this.smallScreen?.active?this.smallScreen.layer==='files':this.visible&&(hasSource||(!fileOnly&&!aiOnly))
         if(this.host){
             this.host.style.display=visible?'':'none'
-            this.host.style.width=this.smallScreen?.active&&fileOnly===false&&!panes.some((pane:any)=>pane?.arwFilePane)?'100%':'var(--arw-sidebar-width,300px)'
+            this.host.style.width=this.smallScreen?.active&&!panes.some((pane:any)=>pane&&visibleInLayer(pane,'files'))?'100%':'var(--arw-sidebar-width,300px)'
         }
         this.container?.classList.toggle('arw-tree-layout',visible)
     }

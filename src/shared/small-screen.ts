@@ -1,3 +1,6 @@
+import { collapsedAiPanes } from '../arw-ai-cli/collapsed-panes'
+import { stackedHiddenPanes } from './pane-layout'
+import { workspaceHiddenPanes } from './workspace-pane-visibility'
 import { isAiPane, isFilePane } from './pane-kind'
 
 export type ScreenLayer = 'files' | 'terminal' | 'ai'
@@ -15,3 +18,7 @@ export function paneScreenLayer(pane: unknown): ScreenLayer {
 }
 export function selectedScreenLayer(split: object): ScreenLayer { return selections.get(split) ?? 'files' }
 export function selectScreenLayer(split: object, layer: ScreenLayer): void { selections.set(split, layer) }
+
+export function visibleInLayer(pane:object,layer:ScreenLayer):boolean {
+    return paneScreenLayer(pane)===layer&&!workspaceHiddenPanes.has(pane)&&!collapsedAiPanes.has(pane)&&!stackedHiddenPanes.has(pane)
+}

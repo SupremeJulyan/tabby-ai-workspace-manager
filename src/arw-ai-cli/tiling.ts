@@ -1,4 +1,4 @@
-import { smallScreenEnabled, selectedScreenLayer } from '../shared/small-screen'
+import { smallScreenEnabled, selectedScreenLayer, visibleInLayer } from '../shared/small-screen'
 import { updateWorkspaceVisibility, workspaceHiddenPanes, workspaceTerminalId } from '../shared/workspace-pane-visibility'
 import { workspacePaneProportions } from '../shared/pane-proportions'
 import { stackedGroup, stackedHiddenPanes, selectedStackedPane, selectStackedPane } from '../shared/pane-layout'
@@ -139,7 +139,14 @@ export function tileWorkspacePanes(app:AppService,target?:SplitTabComponent,allo
     for(const tab of hidden){
         if(!isAiPane(tab)&&!isFilePane(tab))updateStackedTerminalHost(tab,true,bounds)
     }
-    if(focusTarget&&app.activeTab===split){
+    if(smallScreenEnabled(app)&&app.activeTab===split&&selectedScreenLayer(split)!=='terminal'){
+        // Workspace changes select a shell for routing, but keyboard focus belongs to the visible layer.
+        const layer=selectedScreenLayer(split)
+        if(!focused||!visibleInLayer(focused,layer)){
+            const target=tabs.find(tab=>visibleInLayer(tab,layer))
+            if(target)split.focus(target)
+        }
+    }else if(focusTarget&&app.activeTab===split){
         split.focus(focusTarget)
         refreshSelectedTerminal(app,split,focusTarget)
         const terminal=focusTarget as BaseTerminalTabComponent<any>
