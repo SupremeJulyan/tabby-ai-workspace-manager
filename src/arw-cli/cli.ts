@@ -10,7 +10,7 @@ import { transfer } from './transfers';
 import { framedRequest } from './framed-request';
 import { commands } from './commands';
 import { cliOptions, isCliVerb, publicHelp, publicCommandHelp } from './cli-interface';
-import { readWorkspaceBinding } from './workspace-binding';
+import { bindingRoot, readWorkspaceBinding } from './workspace-binding';
 import { failure, guideResult, RequestFailure } from './recovery';
 
 declare const ARW_CLI_VERSION: string;
@@ -139,7 +139,7 @@ async function main(): Promise<void> {
   let workspace=catalog.workspaces.find(entry=>entry.workspaceId===values.id);
   if(boundWorkspace&&binding!.targetOnly){
     const candidates=catalog.workspaces.filter(entry=>entry.status==='forwarded'&&entry.configPath
-      &&!entry.workspaceId.startsWith('terminal:')&&entry.workspaceRoot===binding!.remoteRoot
+      &&!entry.workspaceId.startsWith('terminal:')&&bindingRoot(entry.workspaceRoot)===bindingRoot(binding!.remoteRoot)
       &&entry.host===binding!.host&&(entry.port??22)===binding!.port&&(entry.user??'')===binding!.user);
     workspace=candidates.find(entry=>entry.workspaceId===process.env.ARW_SESSION_WORKSPACE_ID)
       ??candidates.find(entry=>entry.workspaceId===binding!.workspaceId)
@@ -149,12 +149,12 @@ async function main(): Promise<void> {
   }
   if(boundWorkspace){
     if(!workspace)throw new Error('Bound workspace is unavailable; reconnect it in Tabby or reopen this AI terminal');
-    if(workspace.workspaceRoot!==binding!.remoteRoot||workspace.host!==binding!.host
+    if(bindingRoot(workspace.workspaceRoot)!==bindingRoot(binding!.remoteRoot)||workspace.host!==binding!.host
       ||(workspace.port??22)!==binding!.port||(workspace.user??'')!==binding!.user)
       throw new Error('Bound workspace identity has changed; reopen this AI terminal');
   }
   if(!workspace&&boundWorkspace&&binding?.targetOnly){
-    const candidates=catalog.workspaces.filter(entry=>entry.status==='forwarded'&&entry.configPath&&entry.workspaceRoot===binding.remoteRoot&&entry.host===binding.host&&(entry.port??22)===binding.port&&(entry.user??'')===binding.user);
+    const candidates=catalog.workspaces.filter(entry=>entry.status==='forwarded'&&entry.configPath&&bindingRoot(entry.workspaceRoot)===bindingRoot(binding.remoteRoot)&&entry.host===binding.host&&(entry.port??22)===binding.port&&(entry.user??'')===binding.user);
     if(candidates.length===1){workspace=candidates[0];values.id=workspace.workspaceId;args.workspaceId=workspace.workspaceId;}
     else if(candidates.length>1)throw new Error('Expired workspace ID matches multiple active workspaces; pass --id explicitly');
   }

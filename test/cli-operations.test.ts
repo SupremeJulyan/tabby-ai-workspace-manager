@@ -264,7 +264,7 @@ test('shared target binding preserves session choice and survives session cleanu
     const server=new ForwardingServer({workspace:{id,root:'/project',host:'fixture'},list:async()=>({entries:[]}),read:async()=>({content:id,hash:id}),write:async()=>({}),run:async()=>({stdout:id,stderr:'',exitCode:0})});
     servers.push(server);await server.start();
     const config=join(root,id.replace(':','-')+'.json');await writeFile(config,JSON.stringify(server.connection));
-    removes.push(await registerActiveWorkspace(catalogPath,{workspaceId:id,workspaceRoot:'/project',host:'fixture',port:22,user:id==='wrong-user'?'bob':'alice',name:id,status:'forwarded',configPath:config}));
+    removes.push(await registerActiveWorkspace(catalogPath,{workspaceId:id,workspaceRoot:id==='two'?'/project/':'/project',host:'fixture',port:22,user:id==='wrong-user'?'bob':'alice',name:id,status:'forwarded',configPath:config}));
   }
   writeWorkspaceBinding(root,binding);
   writeWorkspaceBinding(root,{...binding,workspaceId:'two'},true);

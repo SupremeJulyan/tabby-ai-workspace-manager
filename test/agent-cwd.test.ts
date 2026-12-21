@@ -178,9 +178,12 @@ test('same remote target reuses its placeholder when the workspace ID changes',a
         const identity={host:'host',port:22,user:'alice'}
         const binding={version:2 as const,kind:'remote' as const,workspaceId:'first',remoteRoot:'/project',...identity,terminalOnly:false}
         const first=await ensureAgentCwdPlaceholder('/project',storage,identity,false,undefined,binding)
+        // Older sessions saved the trailing slash even though the directory name omitted it.
+        await writeFile(join(first.localPath,'.awm','workspace.json'),JSON.stringify({...binding,remoteRoot:'/project/',targetOnly:true}))
         await writeFile(join(first.localPath,'session.txt'),'keep')
         const next=await ensureAgentCwdPlaceholder('/project',storage,identity,false,undefined,{...binding,workspaceId:'second'})
         assert.equal(next.localPath,first.localPath)
+        assert.equal(JSON.parse(await readFile(join(next.localPath,'.awm','workspace.json'),'utf8')).remoteRoot,'/project')
         assert.equal(next.created,false)
         assert.equal(JSON.parse(await readFile(join(next.localPath,'.awm','workspace.json'),'utf8')).workspaceId,'first')
         assert.equal(await readFile(join(next.localPath,'session.txt'),'utf8'),'keep')

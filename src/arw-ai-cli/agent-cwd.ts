@@ -3,7 +3,7 @@ import { lstat, mkdir } from 'node:fs/promises'
 import { lstatSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, posix } from 'node:path'
 import { ensurePlaceholderGuidance } from '../arw-cli/instructions'
-import { writeWorkspaceBinding, type WorkspaceBinding } from '../arw-cli/workspace-binding'
+import { bindingRoot, writeWorkspaceBinding, type WorkspaceBinding } from '../arw-cli/workspace-binding'
 import { applyPlaceholderPatches } from './patches'
 
 export interface AgentCwdIdentity { host: string; port?: number; user?: string }
@@ -46,7 +46,7 @@ export function agentCwdPath(remoteRoot:string,storageRoot:string,identity:Agent
     if(!posix.isAbsolute(remoteRoot))throw new Error(`Agent cwd requires an absolute remote path: ${remoteRoot}`)
     const port=identity.port??22
     if(!Number.isInteger(port)||port<1||port>65535)throw new Error(`Agent cwd requires a valid SSH port: ${port}`)
-    const root=posix.normalize(remoteRoot)
+    const root=bindingRoot(posix.normalize(remoteRoot))
     const path=root.split('/').filter(Boolean).map(part=>readableSegment(part,true)).join('-')||'%2F'
     const suffix=terminalOnly?'--terminal'+(workspaceId?'-'+hash(workspaceId):''):''
     const prefix=`${readableSegment(identity.host)}@${port}@${readableSegment(identity.user??'',true)}-`

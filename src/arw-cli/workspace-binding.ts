@@ -34,10 +34,16 @@ export function readWorkspaceBinding(directory:string,allowLegacy=false):Workspa
     }catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return undefined;throw error}
 }
 
+export function bindingRoot(path:string):string {
+    return path.replace(/\/+$/, '') || '/'
+}
+
 export function writeWorkspaceBinding(directory:string,binding:WorkspaceBinding,reuseTarget=false):void {
+    binding={...binding,remoteRoot:bindingRoot(binding.remoteRoot)}
     const previous=readWorkspaceBinding(directory)
     if(previous){
-        const sameTarget=['remoteRoot','host','port','user','terminalOnly','catalogPath'].every(key=>previous[key as keyof WorkspaceBinding]===binding[key as keyof WorkspaceBinding])
+        const sameTarget=bindingRoot(previous.remoteRoot)===binding.remoteRoot &&
+            ['host','port','user','terminalOnly','catalogPath'].every(key=>previous[key as keyof WorkspaceBinding]===binding[key as keyof WorkspaceBinding])
         if(reuseTarget&&sameTarget){
             const updated={...binding,workspaceId:previous.workspaceId,targetOnly:!binding.terminalOnly}
             if(JSON.stringify(previous)===JSON.stringify(updated))return
@@ -48,7 +54,7 @@ export function writeWorkspaceBinding(directory:string,binding:WorkspaceBinding,
             }finally{try{unlinkSync(temporary)}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error}}
             return
         }
-        if(['workspaceId','remoteRoot','host','port','user','terminalOnly','catalogPath'].some(key=>previous[key as keyof WorkspaceBinding]!==binding[key as keyof WorkspaceBinding]))
+        if(!sameTarget||previous.workspaceId!==binding.workspaceId)
             throw new Error('Placeholder already belongs to another workspace binding')
         return
     }
