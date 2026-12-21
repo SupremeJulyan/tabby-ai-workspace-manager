@@ -4,7 +4,7 @@
 
 Add any local, WSL, or SSH workspace to AI workspaces. AI terminals automatically locate the associated project without manual workspace prompts or installing an AI CLI on the remote host. Manage workspaces in Tabby with file browsing and editing, rich previews, file transfers, and Git operations.
 
-Package: `tabby-ai-workspace-manager` · Version: `0.2.10`
+Package: `tabby-ai-workspace-manager` · Version: `0.3.0`
 
 ![Interface preview](docs/images/demo.png)
 ![Interface preview 2](docs/images/demo2.png)
@@ -13,11 +13,11 @@ Package: `tabby-ai-workspace-manager` · Version: `0.2.10`
 
 Verified with Tabby 1.0.238, Node.js 22+, npm, and Git. Install and sign in to your AI CLI separately.
 
-1. Download `tabby-ai-workspace-manager-0.2.10.tgz` from [GitHub Releases](https://github.com/SupremeJulyan/tabby-ai-workspace-manager/releases/tag/v0.2.10).
+1. Download `tabby-ai-workspace-manager-0.3.0.tgz` from [GitHub Releases](https://github.com/SupremeJulyan/tabby-ai-workspace-manager/releases/tag/v0.3.0).
 2. Open **Settings → Plugins → Open Plugins Directory** in Tabby, then run in that directory:
 
    ```sh
-   npm install --omit=dev --legacy-peer-deps /absolute/path/to/tabby-ai-workspace-manager-0.2.10.tgz
+   npm install --omit=dev --legacy-peer-deps /absolute/path/to/tabby-ai-workspace-manager-0.3.0.tgz
    ```
 
 3. Fully quit and restart Tabby.
