@@ -91,7 +91,12 @@ export async function uploadSftpItems (
                     if (item.isCancelled()) throw new Error('Upload cancelled')
                     const chunk = await item.read()
                     if (!chunk.length) break
-                    await copy({action: 'write', transferId, data: Buffer.from(chunk).toString('base64')}, copyController)
+                    for (let offset = 0; offset < chunk.length; offset += 256 * 1024) {
+                        copyController.throwIfAborted()
+                        if (item.isCancelled()) throw new Error('Upload cancelled')
+                        const part = chunk.subarray(offset, offset + 256 * 1024)
+                        await copy({action: 'write', transferId, data: Buffer.from(part).toString('base64')}, copyController)
+                    }
                 }
                 await copy({action: 'close', transferId}, copyController)
                 transferId = undefined

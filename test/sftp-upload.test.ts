@@ -52,7 +52,7 @@ test('native Tabby upload transfers retain progress objects and stream nested fi
         let offset=0,cancelled=false,complete=false
         return {
             getName:()=>name,getMode:()=>0o644,getSize:()=>content.length,
-            async read(){const chunk=content.subarray(offset,offset+256*1024);offset+=chunk.length;return chunk},
+            async read(){const chunk=content.subarray(offset,offset+700000);offset+=chunk.length;return chunk},
             close(){complete=true},cancel(){cancelled=true},isCancelled:()=>cancelled,isComplete:()=>complete,
             getCompletedBytes:()=>offset,getSpeed:()=>0,
         } as FileUpload
