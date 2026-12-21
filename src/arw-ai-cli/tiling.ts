@@ -97,6 +97,9 @@ export function tileWorkspacePanes(app:AppService,target?:SplitTabComponent,allo
             return container('h',panes,panes.map(pane=>pane===selected?1:0))
         }
         for(const pane of panes)stackedHiddenPanes.delete(pane)
+        // Closing the last expanded pane must not remove its collapsed siblings
+        // from the split. Only the current workspace's panes are in this group.
+        if(panes.length&&panes.every(tab=>collapsedAiPanes.has(tab)))collapsedAiPanes.delete(panes[0])
         const visible=panes.filter(tab=>!collapsedAiPanes.has(tab)),hidden=panes.filter(tab=>collapsedAiPanes.has(tab))
         if(!visible.length)return
         const columns=Math.ceil(Math.sqrt(visible.length)),rows:SplitContainer[]=[]

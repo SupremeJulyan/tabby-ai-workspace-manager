@@ -1,4 +1,4 @@
-import { isAiPane, isFilePane, paneMatchesWorkspace, type WorkspacePaneIdentity } from './pane-kind'
+import { isAiPane, isFilePane, paneMatchesWorkspace, paneWorkspace, type WorkspacePaneIdentity } from './pane-kind'
 
 const aiWorkspaces=new WeakMap<object,WorkspacePaneIdentity>()
 const fileWorkspaces=new WeakMap<object,WorkspacePaneIdentity>()
@@ -24,11 +24,15 @@ export function selectPaneWorkspace(split:object,workspace:WorkspacePaneIdentity
     fileWorkspaces.set(split,workspace)
 }
 
-// Browsing outside the active project changes only the files shown in the split.
+// Opening a pane changes only its own group. Explicit workspace switches select both.
 export function selectFileWorkspace(split:object,pane:object):void {
-    const file=pane as {arwWorkspaceIdentity?:WorkspacePaneIdentity;workspace?:WorkspacePaneIdentity}
-    const identity=file.arwWorkspaceIdentity??file.workspace
+    const identity=paneWorkspace(pane)
     if(identity)fileWorkspaces.set(split,identity)
+}
+
+export function selectAiWorkspace(split:object,pane:object):void {
+    const identity=paneWorkspace(pane)
+    if(identity)aiWorkspaces.set(split,identity)
 }
 
 /** Keep inactive panes in the split for recovery and running terminal sessions. */

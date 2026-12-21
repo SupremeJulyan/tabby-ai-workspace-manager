@@ -92,3 +92,14 @@ test('workspace activation restores the displayed file and AI rather than the fi
         }
     }
 })
+
+test('launching an AI for a nested project selects its AI group without switching files',async()=>{
+    const {selectPaneWorkspace,selectAiWorkspace,updateWorkspaceVisibility,workspaceHiddenPanes}=await import('../src/shared/workspace-pane-visibility')
+    const root={kind:'remote' as const,root:'/work',host:'host',user:'alice',port:2222}
+    const ai=(path:string,user='alice')=>({profile:{options:{env:{ARW_WORKSPACE_ROOT:path,ARW_WORKSPACE_KIND:'remote',ARW_WORKSPACE_HOST:'host',ARW_WORKSPACE_USER:user,ARW_WORKSPACE_PORT:'2222'}}}})
+    const split={},file={arwFilePane:true,workspace:root},parent=ai('/work'),child=ai('/work/sub'),other=ai('/work/sub','bob')
+    selectPaneWorkspace(split,root)
+    selectAiWorkspace(split,child)
+    updateWorkspaceVisibility(split,[file,parent,child,other])
+    assert.deepEqual([file,parent,child,other].map(p=>workspaceHiddenPanes.has(p)),[false,true,false,true])
+})

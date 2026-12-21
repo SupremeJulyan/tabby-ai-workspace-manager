@@ -177,3 +177,22 @@ test('workspace switching hides the old terminal without waiting for theme trans
         }
     }finally{await window.happyDOM.close()}
 })
+
+test('closing the last visible tile preserves collapsed siblings even with other workspaces hidden',async()=>{
+    const {selectPaneWorkspace,workspaceHiddenPanes}=await import('../src/shared/workspace-pane-visibility')
+    const {collapsedAiPanes}=await import('../src/arw-ai-cli/collapsed-panes')
+    const workspace={kind:'local' as const,root:'/one'}
+    const ai=(root:string)=>({profile:{options:{env:{ARW_WORKSPACE_ROOT:root}}}})
+    const file={arwFilePane:true,workspace,content:'draft'},session=ai('/one'),other=ai('/two'),terminal={}
+    const hiddenFile={arwFilePane:true,workspace:{...workspace,root:'/two'}}
+    const split:any={root:new Container(),getAllTabs(){return this.root.getAllTabs()},getFocusedTab:()=>terminal,focus(){},maximize(){},layout(){}}
+    const panes=[terminal,file,session,other,hiddenFile]
+    split.root.children=[...panes]
+    const app:any={activeTab:split,emitTabsChanged(){}}
+    selectPaneWorkspace(split,workspace)
+    collapsedAiPanes.add(file);collapsedAiPanes.add(session)
+    tileWorkspacePanes(app,split,true)
+    assert.deepEqual(new Set(split.getAllTabs()),new Set(panes))
+    for(const pane of [session,file])assert.equal(collapsedAiPanes.has(pane),false)
+    for(const pane of [other,hiddenFile])assert.equal(workspaceHiddenPanes.has(pane),true)
+})

@@ -3,6 +3,7 @@ import { isWslTerminal } from '../shared/wsl-directory'
 import { wslBridgeEnvironment } from './wsl-bridge'
 import { paneLayout, selectStackedPane } from '../shared/pane-layout'
 import { orderedAiPanes } from './collapsed-panes'
+import { selectAiWorkspace, updateWorkspaceVisibility } from '../shared/workspace-pane-visibility'
 import { isAiPane } from '../shared/pane-kind'
 import { tileWorkspacePanes } from './tiling'
 import { cliWorkspaceFiles } from '../arw-cli/workspace-files'
@@ -67,24 +68,21 @@ export class AiLauncherService {
         const source = selection.sourceTerminal ?? selection.terminal
         if (!app || !source || source === tab) return
         const sourceSplit = app.getParentTab(source)
-        if (sourceSplit) {
-            if (!sourceSplit.getAllTabs().includes(tab)) await sourceSplit.add(tab, source, 'r')
-            app.selectTab(sourceSplit)
-            selectStackedPane(sourceSplit,'ai',tab,orderedAiPanes(sourceSplit,sourceSplit.getAllTabs().filter(isAiPane)))
-            sourceSplit.focus(tab)
-            tileWorkspacePanes(app,sourceSplit,true)
-            return
+        const split=sourceSplit??app.getParentTab(tab)
+        if(!split)return
+        if(sourceSplit){
+            if(!split.getAllTabs().includes(tab))await split.add(tab,source,'r')
+        }else{
+            await split.add(source,tab,'l')
+            if(app.tabs.includes(source))app.removeTab(source)
         }
-        // Tabs normally arrive already wrapped by AppService. Handle a legacy raw
-        // terminal by attaching it to the AI tab's existing split instead.
-        const ownSplit = app.getParentTab(tab)
-        if (!ownSplit) return
-        await ownSplit.add(source, tab, 'l')
-        if (app.tabs.includes(source)) app.removeTab(source)
-        app.selectTab(ownSplit)
-        selectStackedPane(ownSplit,'ai',tab,orderedAiPanes(ownSplit,ownSplit.getAllTabs().filter(isAiPane)))
-        ownSplit.focus(tab)
-        tileWorkspacePanes(app,ownSplit,true)
+        app.selectTab(split)
+        const panes=split.getAllTabs()
+        selectAiWorkspace(split,tab)
+        updateWorkspaceVisibility(split,panes)
+        selectStackedPane(split,'ai',tab,orderedAiPanes(split,panes.filter(isAiPane)))
+        split.focus(tab)
+        tileWorkspacePanes(app,split,true)
     }
     /** Launch the command configured under Settings → ARW → AI CLI. */
     async launchConfigured (selection: WorkspaceSelection, agentId?:string): Promise<void> {

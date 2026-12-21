@@ -129,7 +129,7 @@ function addPaneCloseButton (tab:BaseTabComponent,app:AppService,onError:(error:
             if(entry.app!==app)continue
             const split=app.getParentTab(entry.tab)
             if(!split)continue
-            const panes=orderedSiblings(split,entry.kind,split.getAllTabs().filter(item=>workspacePaneKind(item)===entry.kind))
+            const panes=controlsFor(entry.tab,app,entry.kind)
             if(panes.length&&panes.every(item=>collapsedAiPanes.has(item))){
                 collapsedAiPanes.delete(panes[0])
                 tileWorkspacePanes(app,split,true)
