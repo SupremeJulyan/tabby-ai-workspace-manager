@@ -3146,7 +3146,7 @@ test('Markdown opens in edit mode and renders the unsaved buffer in the same tab
         assert.equal(editor.markdownPreview,true);assert.match(editor.markdown,/Refreshed remotely/)
         assert.doesNotMatch(plugin.EditorComponent.component.template,/title\]="\(viewOnly \? '编辑' : '只读'\)|title\]="\(markdownPreview \? '源码' : '预览'\)/)
         assert.doesNotMatch(plugin.EditorComponent.component.template,/dblclick/)
-        assert.match(plugin.EditorComponent.component.template,/class="editor-mode-button".*toggleContentMode\(\).*'编辑' : '预览'/)
+        assert.match(plugin.EditorComponent.component.template,/toggleContentMode\(\)"\s+\[title\]="\(previewActive \? '编辑' : '预览'/)
         assert.match(plugin.EditorComponent.component.template,/!isDiff && !markdownPreview/)
     }finally{editor?.ngOnDestroy();tree.ngOnDestroy()}
 })
@@ -3801,6 +3801,20 @@ test('SSH terminal reconnect automatically rebinds matching open file editors',a
         assert.equal(checkedPath,'/project/job.sh')
         assert.equal(editor.content,'edited')
         assert.equal(references,1)
+        editor.original=editor.content
+        editor.readFile=async()=>{editor.content='refreshed'}
+        for(const path of ['README.md','records.csv']){
+            editor.filePath=path
+            await editor.toggleContentMode()
+            assert.equal(editor.markdownPreview,true)
+            await editor.reconnectFile()
+            assert.equal(editor.error,'')
+            assert.equal(editor.previewActive,false)
+            assert.equal(editor.editorLocked,false)
+            await editor.toggleContentMode()
+            assert.equal(editor.markdownPreview,true,'one click previews the refreshed file')
+            await editor.toggleContentMode()
+        }
     }finally{editor.ngOnDestroy();provider.ngOnDestroy()}
     assert.equal(references,0)
 })

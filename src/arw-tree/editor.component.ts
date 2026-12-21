@@ -246,9 +246,10 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
     get isMarkdown():boolean {return !this.isDiff&&previewKind(this.filePath)==='markdown'}
     get isCsv():boolean {return !this.isDiff&&previewKind(this.filePath)==='csv'}
     get canToggleContentMode():boolean{return !this.isDiff&&!this.readonly&&this.initialContent===undefined}
+    get previewActive():boolean{return this.markdownPreview || this.viewOnly}
     async toggleContentMode():Promise<void>{
         if(!this.canToggleContentMode||this.loading||this.saving||this.reconnecting)return
-        if(this.markdownPreview || this.viewOnly){
+        if(this.previewActive){
             if(this.markdownPreview)this.clearRenderedPreview()
             this.viewOnly=false
             this.focusAfterPreview=true
@@ -262,6 +263,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         this.viewOnly=true
     }
     private clearRenderedPreview():void{
+        if(this.isMarkdown||this.isCsv)this.viewOnly=false
         this.markdownPreview=false;this.markdownVersion++;this.markdown='';this.markdownError=''
         this.csv={rows:[],columns:0,truncated:false};this.csvFiltered=[]
     }
@@ -291,7 +293,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         if((!this.isMarkdown&&!this.isCsv)||this.loading||this.saving)return
         if(this.markdownPreview){this.clearRenderedPreview();return}
         const version=++this.markdownVersion
-        this.markdownPreview=true;this.markdownError=''
+        this.viewOnly=true;this.markdownPreview=true;this.markdownError=''
         this.search.close()
         if(this.isCsv){this.parseTable();return}
         const content=this.content,path=this.filePath,workspace=this.workspace
@@ -444,7 +446,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
             if(!current()||this.loading||this.saving||(this.readonly&&!this.error)||this.dirty||this.saveIssue||this.original!==original)return
             this.content=file.content;this.original=file.content;this.hash=file.hash
             this.error='';this.readonly=false
-            if(this.markdownPreview){this.markdownPreview=false;await this.toggleMarkdown()}
+            if(this.markdownPreview){this.clearRenderedPreview();await this.toggleMarkdown()}
         } catch(error) {
             if(current()&&workspace.kind==='remote')await new Promise(resolve=>setTimeout(resolve,150))
             if(current())this.error=String(error)
@@ -492,7 +494,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
                 await this.readFile()
                 this.original=this.content
                 this.readonly=this.largeTextReadOnly
-                this.markdownPreview=false;this.markdownVersion++
+                this.clearRenderedPreview()
             }
             this.unregisterFile?.()
             this.trackOpenFile()
@@ -570,7 +572,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
                 if(choice.response!==1){
                     file=await this.workspace.read(this.filePath)
                     this.content=file.content;this.original=file.content;this.hash=file.hash
-                    this.markdownPreview=false;this.markdownVersion++
+                    this.clearRenderedPreview()
                     if(this.search.visible)this.search.changed()
                     return
                 }
@@ -602,7 +604,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         try {
             const file=await this.workspace.reloadSave(this.filePath)
             this.content=file.content;this.original=file.content;this.hash=file.hash
-            this.markdownPreview=false;this.markdownVersion++
+            this.clearRenderedPreview()
         }catch(error){this.error=String(error)}
         finally{this.saving=false;this.render()}
     }
