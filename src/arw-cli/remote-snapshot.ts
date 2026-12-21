@@ -105,6 +105,9 @@ paths = list(dict.fromkeys(paths))
 def validate():
     for p in paths:
         target = root / p
+        storage = repo.parent.resolve()
+        if target == storage or storage in target.parents or target in storage.parents:
+            raise RuntimeError('Restore target overlaps snapshot storage')
         if target.resolve() != target or target.is_symlink() or not target.parent.is_dir():
             raise RuntimeError('The target path or its parent changed: ' + p)
 
@@ -266,7 +269,15 @@ export async function saveRemoteSnapshot(run: Run, root: string, operation: stri
     'mkdir -p -- "$base"',
     'base=$(cd -P -- "$base" && pwd -P)',
     `root=${shellQuote(root)}`,
-    'case "$base/" in "$root/"*|"$root") echo "Snapshot storage overlaps the workspace" >&2; exit 1;; esac',
+    // HOME itself can be the workspace. Reject only targets touching the snapshot store.
+    `set -- ${paths.map(shellQuote).join(' ')}`,
+    'cd -- "$root"',
+    'for path do',
+    '  target=$(realpath -m -- "$path")',
+    '  test "$target" = "${root%/}/$path"',
+    '  case "$target/" in "$base/"*) echo "Target inside snapshot storage" >&2; exit 1;; esac',
+    '  case "$base/" in "$target/"*) echo "Target contains snapshot storage" >&2; exit 1;; esac',
+    'done',
     `repo="$base/${workspaceKey}.git"`,
     'test ! -L "$repo"',
     'if test ! -f "$repo/HEAD"; then git init --quiet --bare "$repo"; fi',
@@ -276,10 +287,8 @@ export async function saveRemoteSnapshot(run: Run, root: string, operation: stri
     ] : []),
     'scratch=$(mktemp -d "$base/.snapshot.XXXXXXXX")',
     'trap \'rm -rf -- "$scratch"\' EXIT',
-    `set -- ${paths.map(shellQuote).join(' ')}`,
-    'cd -- "$root"',
     'for path do',
-    '  test "$(realpath -m -- "$path")" = "$root/$path"',
+    '  test "$(realpath -m -- "$path")" = "${root%/}/$path"',
     '  if test -e "$path" || test -L "$path"; then',
     '    printf "%s\\000" "$path" >> "$scratch/present"',
     '  fi',

@@ -10,6 +10,22 @@ import { remoteSnapshotDiffCommand, remoteSnapshotRestoreCommand, saveRemoteSnap
 
 const execute = promisify(execFile)
 
+test('home workspace snapshots allow ordinary files but protect the store and its ancestors', {skip:process.platform !== 'linux'}, async t => {
+  const parent=await mkdtemp(join(tmpdir(),'arw-home-'))
+  t.after(()=>rm(parent,{recursive:true,force:true}))
+  const home=join(parent,'home'), file=join(home,'notes'), store=join(home,'.arw-snapshots')
+  await mkdir(home)
+  const run=(command:string)=>execute('sh',['-c',command],{env:{...process.env,HOME:home}})
+  await writeFile(file,'before')
+  const id=await saveRemoteSnapshot(run,home,'remote_write',[file])
+  await writeFile(file,'after')
+  assert.match((await run(remoteSnapshotDiffCommand(home,id))).stdout,/-before/)
+  await run(remoteSnapshotRestoreCommand(home,id))
+  assert.equal(await readFile(file,'utf8'),'before')
+  for(const path of [store,join(store,'file'),home])
+    await assert.rejects(saveRemoteSnapshot(run,parent,'remote_delete',[path]))
+})
+
 test('keeps the three newest snapshots per path and reports retired IDs', {skip:process.platform !== 'linux'}, async t => {
   const home = await mkdtemp(join(tmpdir(), 'arw-snapshot-retention-'))
   t.after(() => rm(home, {recursive:true, force:true}))
