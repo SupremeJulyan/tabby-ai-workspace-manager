@@ -4,7 +4,7 @@
 
 本地、WSL、SSH 工作区都可加入 AI 工作区；启动 AI 终端会自动定位到对应项目，无需手动配置工作区提示词，也无需在远程主机安装 AI CLI。在 Tabby 中管理工作区，并使用文件浏览与编辑、内容预览、文件传输和 Git 操作。
 
-插件：`tabby-ai-workspace-manager` · 版本：`0.2.9`
+插件：`tabby-ai-workspace-manager` · 版本：`0.2.10`
 
 ![界面预览](docs/images/demo.png)
 ![界面预览 2](docs/images/demo2.png)
@@ -13,11 +13,11 @@
 
 验证环境：Tabby 1.0.238、Node.js 22+、npm、Git。AI CLI 需另行安装并登录。
 
-1. 从 [GitHub Releases](https://github.com/SupremeJulyan/tabby-ai-workspace-manager/releases/tag/v0.2.9) 下载 `tabby-ai-workspace-manager-0.2.9.tgz`。
+1. 从 [GitHub Releases](https://github.com/SupremeJulyan/tabby-ai-workspace-manager/releases/tag/v0.2.10) 下载 `tabby-ai-workspace-manager-0.2.10.tgz`。
 2. 在 Tabby 中打开 **Settings → Plugins → Open Plugins Directory**，进入该目录执行：
 
    ```sh
-   npm install --omit=dev --legacy-peer-deps /absolute/path/to/tabby-ai-workspace-manager-0.2.9.tgz
+   npm install --omit=dev --legacy-peer-deps /absolute/path/to/tabby-ai-workspace-manager-0.2.10.tgz
    ```
 
 3. 完全退出并重新启动 Tabby。
