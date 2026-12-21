@@ -17,6 +17,14 @@ export function distributionArguments(terminal:{profile?:any}):string[]{
     const name=index>=0?args[index+1]:args.find(arg=>arg.startsWith('--distribution='))?.slice('--distribution='.length)
     return name?['--distribution',name]:[]
 }
+export async function wslLoginUser(terminal:{profile?:any}):Promise<string>{
+    try {
+        const {stdout}=await execute('wsl.exe',[...wslProfileArguments(terminal),'--exec','id','-un'],
+            {windowsHide:true,timeout:5000})
+        return stdout.trim().split(/\r?\n/).pop() ?? ''
+    } catch { return '' }
+}
+
 function wslProfileArguments(terminal:{profile?:any}):string[]{
     const args:string[]=terminal.profile?.options?.args??[],result:string[]=[]
     for(let i=0;i<args.length;i++){

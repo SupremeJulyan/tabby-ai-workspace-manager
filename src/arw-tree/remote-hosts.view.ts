@@ -39,7 +39,7 @@ export const REMOTE_HOSTS_TEMPLATE = `
         <div class="host-row" [class.active]="activeKey === login.key">
           <button class="entry" (click)="connect(login)" (contextmenu)="!login.readOnly && loginMenu($event, login)" [title]="description(login)">
             <i class="far fa-user" [class.online]="showStatus && status.has(login.key)"></i>
-            <span class="label">{{login.user || ('登录时询问' | arwTranslate)}}{{login.port === 22 ? '' : ':' + login.port}}</span>
+            <span class="label">{{login.user || ((login.distribution ? '默认用户' : '登录时询问') | arwTranslate)}}{{login.port === 22 ? '' : ':' + login.port}}</span>
             <small *ngIf="host.logins.length > 1" class="profile-name">{{login.name}}</small>
             <small *ngIf="showStatus" class="state" [class.online]="status.has(login.key)" [class.failed]="status.get(login.key) === '转发错误'">{{ (status.get(login.key) || '未连接') | arwTranslate }}</small>
           </button>

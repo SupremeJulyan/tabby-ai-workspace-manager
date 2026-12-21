@@ -425,6 +425,7 @@ export const englishMessages: Record<string,string> = {
     "PDF 页面": "PDF page",
     "分隔符": "Delimiter",
     "自动": "Auto",
+    "默认用户": "Default user",
     "逗号": "Comma",
     "分号": "Semicolon",
     "竖线": "Pipe",

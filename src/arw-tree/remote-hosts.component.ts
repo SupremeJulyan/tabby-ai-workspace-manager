@@ -1,6 +1,7 @@
 import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core'
 import { isSshTab } from '../adapters/ssh-compat'
 import { isAiPane } from '../shared/pane-kind'
+import { wslLoginUser } from '../shared/wsl-directory'
 import { Subscription } from 'rxjs'
 import { AppService, ConfigService, NotificationsService, PlatformService, SplitTabComponent } from 'tabby-core'
 import type { SSHProfile } from 'tabby-ssh'
@@ -35,6 +36,7 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
     readonly expandedHosts = new Set<string>()
     readonly status = new Map<string, string>()
     activeKey?: string
+    private wslSource?: object
     shellId = ''
 
     selectShell (login: RemoteLogin, id: string): void {
@@ -69,6 +71,16 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
         if (selection?.workspace?.kind === 'local') {
             const local = this.hosts.find(host => host.local && (!active || matchesLocal(host.logins[0], active as any)))
             if (local?.logins[0]) {
+                const login=local.logins[0]
+                if (login.distribution && active && active !== this.wslSource) {
+                    this.wslSource=active
+                    void wslLoginUser(active as any).then(user=>{
+                        if (user && this.wslSource===active && !this.subscriptions.closed) {
+                            login.user=user
+                            this.scheduleRender()
+                        }
+                    })
+                }
                 this.activeKey = local.logins[0].key
                 this.status.set(local.logins[0].key, '已连接')
             }
@@ -109,6 +121,16 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
             this.shellId = account?.shells?.find(shell => shell.id === saved)?.id ?? ''
             if (local) this.expandedHosts.add(local.host)
             this.hosts = hosts
+            this.wslSource=undefined
+            for (const host of hosts) {
+                const login=host.logins[0]
+                login?.defaultUser?.then(user=>{
+                    if (revision===this.revision && !login.user) {
+                        login.user=user
+                        this.scheduleRender()
+                    }
+                })
+            }
             this.updateStatus()
         } catch (error) {
             if (revision === this.revision) this.error = redactSensitiveText(String(error))
@@ -138,6 +160,7 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
     active (host: RemoteHost): boolean { return host.logins.some(login => login.key === this.activeKey) }
     connected (host: RemoteHost): boolean { return host.logins.some(login => this.status.has(login.key)) }
     description (login: RemoteLogin): string {
+        if (login.distribution) return login.user ? login.user + '@' + login.distribution : login.name
         return [login.name, (login.user ? login.user + '@' : '') + login.host + ':' + login.port,
             login.readOnly ? t('导入的 SSH 配置为只读') : ''].filter(Boolean).join('\n')
     }

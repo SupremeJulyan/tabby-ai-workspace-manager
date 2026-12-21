@@ -7,7 +7,7 @@ import { t } from '../shared/i18n'
 import { restoredWorkspaceProfile } from '../shared/workspace-recovery'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { distributionArguments, isWslTerminal } from '../shared/wsl-directory'
+import { distributionArguments, isWslTerminal, wslLoginUser } from '../shared/wsl-directory'
 import { userInfo } from 'node:os'
 
 export interface RemoteLogin {
@@ -19,6 +19,7 @@ export interface RemoteLogin {
     readOnly: boolean
     key: string
     distribution?: string
+    defaultUser?: Promise<string>
     shells?: { id: string; name: string }[]
     local?: boolean
 }
@@ -68,10 +69,10 @@ export class TabbySshProfiles {
         return sshProfiles
     }
 
-    private async distributions (): Promise<string[]> {
+    private async distributions (running=false): Promise<string[]> {
         if (process.platform !== 'win32') return []
         try {
-            const { stdout } = await promisify(execFile)('wsl.exe', ['--list', '--quiet'], {
+            const { stdout } = await promisify(execFile)('wsl.exe', ['--list', ...(running ? ['--running'] : []), '--quiet'], {
                 encoding: 'utf16le', windowsHide: true, timeout: 5000,
             })
             return stdout.split(/\r?\n/).map(name => name.trim()).filter(Boolean)
@@ -103,11 +104,14 @@ export class TabbySshProfiles {
             })
             groups.set(host, group)
         }
-        const wsl = (await this.distributions()).map(distribution => {
+        const [distributions,running] = await Promise.all([this.distributions(),this.distributions(true)])
+        const wsl: RemoteHost[] = distributions.map(distribution => {
             const name = 'WSL · ' + distribution
             return { host: name, local: true, logins: [{
                 id: 'wsl:' + distribution, name, host: distribution, distribution, port: 22,
-                user: distribution, readOnly: true, key: JSON.stringify(['wsl', distribution]), local: true,
+                defaultUser: running.includes(distribution)
+                    ? wslLoginUser({profile:{options:{args:['-d',distribution]}}}) : undefined,
+                user: '', readOnly: true, key: JSON.stringify(['wsl', distribution]), local: true,
             }] }
         })
         return [local, ...wsl, ...groups.values()]
