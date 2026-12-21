@@ -28,7 +28,7 @@ import { ForwardingService } from '../arw-cli/forwarding.service'
 import { GitTasksService } from '../services/git-tasks.service'
 import { AiLauncherService } from '../arw-ai-cli/launcher.service'
 import { remoteWorkspace } from '../adapters/remote-workspace'
-import { uploadLocalPaths, droppedLocalPaths } from '../adapters/sftp-upload'
+import { uploadSftpItems } from '../adapters/sftp-upload'
 import { downloadSftpItem } from '../adapters/sftp-download'
 import { isSshTab, SSHTabComponent } from '../adapters/ssh-compat'
 import { ArwPreviewComponent } from './preview.component'
@@ -279,11 +279,8 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         const controller = new AbortController()
         this.uploadController = controller; this.uploadBusy = true; this.error = ''; this.render()
         try {
-            const paths = droppedLocalPaths(event.dataTransfer.files, file => {
-                const electron = require('electron') as {webUtils?: {getPathForFile(file: File): string}}
-                return electron.webUtils?.getPathForFile(file) || (file as File & {path?: string}).path || ''
-            })
-            await uploadLocalPaths(remote, workspace, paths, target, controller.signal, path => {this.uploadPath = path; this.render()})
+            const items = await this.platform.startUploadFromDragEvent(event, true)
+            await uploadSftpItems(remote, workspace, [items], target, controller.signal, name => {this.uploadPath = name; this.render()})
         } catch (error) {
             if (!controller.signal.aborted) this.notifications.error(t('上传失败'), String(error))
         } finally {
