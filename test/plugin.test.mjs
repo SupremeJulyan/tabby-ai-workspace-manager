@@ -2486,7 +2486,53 @@ test('explorer multiselect confirms batch copy, move, rename and permanent delet
         await assert.rejects(fs.stat(join(root,'b copy.txt')),{code:'ENOENT'})
         tree.showNodeContextMenu(node('target'),event)
         assert.ok(menu.some(item=>item.label==='剪切')&&!menu.some(item=>item.label==='粘贴'))
+        // Cutting into a directory with the same file must leave a way out.
+        tree.showNodeContextMenu(node('a.txt'),event)
+        menu.find(item=>item.label==='剪切').click()
+        tree.showNodeContextMenu(node('target'),event)
+        await menu.find(item=>item.label==='粘贴').click()
+        assert.match(notices.at(-1).join(' '),/already exists/)
+        tree.showNodeContextMenu(node('target'),event)
+        assert.equal(menu.find(item=>item.label==='取消粘贴').enabled,true)
+        menu.find(item=>item.label==='取消粘贴').click()
+        assert.equal(await fs.readFile(join(root,'a.txt'),'utf8'),'a')
+        assert.equal(await fs.readFile(join(root,'target/a.txt'),'utf8'),'a')
+        tree.showNodeContextMenu(node('a.txt'),event)
+        assert.ok(menu.some(item=>item.label==='剪切'))
+        menu.find(item=>item.label==='复制').click()
+        tree.showNodeContextMenu({...node('target'),loading:true},event)
+        assert.ok(!menu.some(item=>item.label==='粘贴'))
+        assert.ok(menu.some(item=>item.label==='取消粘贴'))
+        tree.showBackgroundContextMenu(event)
+        menu.find(item=>item.label==='取消粘贴').click()
+        tree.showNodeContextMenu(node('a.txt'),event)
+        assert.ok(menu.some(item=>item.label==='复制')&&menu.some(item=>item.label==='剪切'))
+        assert.ok(!menu.some(item=>item.label.includes('粘贴')))
     }finally{tree.ngOnDestroy();await fs.rm(root,{recursive:true,force:true,maxRetries:5})}
+})
+
+test('a disconnected SSH clipboard can be cleared from a different host',async()=>{
+    const {BehaviorSubject}=await import('rxjs')
+    const current=new BehaviorSubject(null),remote={open:true,profile:{options:{user:'alice'}}}
+    let menu
+    const platform={popupContextMenu(items){menu=items}}
+    const tree=new (load().TreeComponent)({current},{},{info(){}},{disable:async()=>{}},{},{},platform)
+    const event={preventDefault(){},stopPropagation(){}}
+    const workspace={kind:'remote',host:'first',root:'/first',list:async()=>[{name:'item',path:'item',directory:false}]}
+    try{
+        current.next({terminal:{},workspace,remote,hint:''})
+        await tree.refresh()
+        tree.showNodeContextMenu(tree.nodes[0],event)
+        menu.find(item=>item.label==='复制').click()
+        remote.open=false
+        current.next({terminal:{},workspace:{...workspace,host:'second',root:'/second'},hint:''})
+        await tree.refresh()
+        tree.showNodeContextMenu(tree.nodes[0],event)
+        assert.ok(!menu.some(item=>item.label==='粘贴'))
+        menu.find(item=>item.label==='取消粘贴').click()
+        tree.showNodeContextMenu(tree.nodes[0],event)
+        assert.ok(menu.some(item=>item.label==='复制')&&menu.some(item=>item.label==='剪切'))
+    }finally{tree.ngOnDestroy()}
 })
 
 test('explorer scroll is restored independently for each workspace and directory',async()=>{

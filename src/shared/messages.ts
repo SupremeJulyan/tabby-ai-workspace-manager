@@ -554,6 +554,7 @@ export const englishMessages: Record<string,string> = {
     "剪切": "Cut",
     "已剪切": "Cut",
     "粘贴成功后将删除源文件或文件夹。": "The original files or folders will be removed after a successful paste.",
+    "取消粘贴": "Cancel paste",
     "粘贴": "Paste",
     "已复制": "Copied",
     "粘贴完成": "Paste complete",

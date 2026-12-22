@@ -1619,12 +1619,33 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             },this.version,true,source.cut)
         }finally{source.busy=false}
     }
+    private clipboardMenuItems(workspace:Workspace,node?:TreeNode,selected:TreeNode[]=[]){
+        const source=copiedWorkspaceItem()
+        if(!source){
+            if(!node)return []
+            const enabled=!this.fileActionBusy&&selected.every(item=>!item.symlink&&!item.loading)
+            return [
+                {label:t('复制'),enabled,click:()=>this.copySelected(node)},
+                {label:t('剪切'),enabled,click:()=>this.copySelected(node,true)},
+            ]
+        }
+        const items=[]
+        if(!node?.symlink&&!node?.loading&&canPasteWorkspaceItem(source,workspace,this.copyHostKey(workspace))){
+            const directory=node?(node.directory?node.path:workspacePath(workspace.kind).dirname(node.path)):(this.relativePath||'.')
+            items.push({label:t('粘贴'),enabled:!this.fileActionBusy&&!source.busy,click:()=>this.pasteIntoWorkspace(workspace,directory)})
+        }
+        items.push({label:t('取消粘贴'),enabled:!source.busy,click:()=>{
+            if(source.busy)return
+            clearWorkspaceClipboard(source)
+            this.render()
+        }})
+        return items
+    }
     showBackgroundContextMenu(event:MouseEvent):void {
         event.preventDefault();event.stopPropagation()
-        const workspace=this.browserWorkspace??this.selection?.workspace,source=copiedWorkspaceItem()
+        const workspace=this.browserWorkspace??this.selection?.workspace
         if(!workspace)return
-        const directory=this.relativePath||'.',items=this.createMenuItems(workspace,directory)
-        if(source&&canPasteWorkspaceItem(source,workspace,this.copyHostKey(workspace)))items.push({label:t('粘贴'),enabled:!this.fileActionBusy,click:()=>{void this.pasteIntoWorkspace(workspace,directory)}})
+        const items=[...this.createMenuItems(workspace,this.relativePath||'.'),...this.clipboardMenuItems(workspace)]
         this.platform.popupContextMenu(items,event)
     }
     private downloadingNodes=new WeakSet<TreeNode>()
@@ -1639,18 +1660,9 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         }]
         if(workspace){
             if(!node.symlink&&!node.loading)items.push(...this.createMenuItems(workspace,node.directory?node.path:workspacePath(workspace.kind).dirname(node.path)))
-            if(!copiedWorkspaceItem()){
-                const enabled=!this.fileActionBusy&&selected.every(item=>!item.symlink&&!item.loading)
-                items.unshift({label:t('复制'),enabled,click:()=>this.copySelected(node)},
-                    {label:t('剪切'),enabled,click:()=>this.copySelected(node,true)})
-            }
+            items.unshift(...this.clipboardMenuItems(workspace,node,selected))
             items.push({label:t('删除'),enabled:!this.fileActionBusy,click:()=>this.deleteSelected(node)})
             items.push({label:t('重命名'),enabled:selected.length===1&&!this.fileActionBusy,click:()=>this.beginRename(node)})
-            const source=copiedWorkspaceItem()
-            if(source&&!node.symlink&&!node.loading&&canPasteWorkspaceItem(source,workspace,this.copyHostKey(workspace))){
-                const paths=workspacePath(workspace.kind),directory=node.directory?node.path:paths.dirname(node.path)
-                items.unshift({label:t('粘贴'),enabled:!this.fileActionBusy&&!source.busy,click:()=>this.pasteIntoWorkspace(workspace,directory)})
-            }
         }
         if(workspace?.kind==='local'&&!this.terminalMode)items.unshift({
             label:t('上传至…'),enabled:!this.uploadBusy&&selected.every(item=>!item.symlink&&!item.loading),
