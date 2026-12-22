@@ -16,7 +16,7 @@ export function topLevelItems(workspace:Workspace,inputs:string[]):string[] {
     return items.filter(item=>!items.some(parent=>parent!==item&&item.startsWith(parent+paths.sep)))
 }
 
-async function checkedLocalPath(workspace:Workspace,input:string):Promise<string> {
+export async function checkedLocalPath(workspace:Workspace,input:string):Promise<string> {
     const target=fileActionPath(workspace,input),paths=workspacePath('local')
     const root=await realpath(workspace.root),parent=await realpath(paths.dirname(target)),rel=paths.relative(root,parent)
     if(rel==='..'||rel.startsWith(`..${paths.sep}`)||paths.isAbsolute(rel))throw new Error('Path leaves the workspace through a symbolic link')

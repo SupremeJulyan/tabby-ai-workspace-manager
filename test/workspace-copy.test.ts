@@ -33,3 +33,40 @@ test('remote copy uses quoted host command and rejects different host identity',
     await assert.rejects(pasteWorkspaceItem({workspace:source,path:'/source/file',hostKey:'server:bob'},target,'.','server:alice'),/same host/)
     assert.equal(commands.length,1)
 })
+
+test('paste between local, WSL and SSH workspaces verifies cuts, including an SSH relay', {skip:process.platform!=='linux'}, async t=>{
+    const {sftpFixture}=await import('./sftp-copy-fixture')
+    const {Subject}=await import('rxjs')
+    const {terminalLocalWorkspace}=await import('../src/adapters/wsl-workspace')
+    const root=await mkdtemp(join(tmpdir(),'arw-paste-'))
+    t.after(()=>rm(root,{recursive:true,force:true}))
+    const local=localWorkspace(join(root,'local'))
+    const wsl=terminalLocalWorkspace(join(root,'guest'),{profile:{type:'local',options:{command:'wsl.exe',args:[]}}},'win32')
+    assert.equal(wsl.executionEnvironment,'wsl')
+    const ssh=(host:string)=>({...localWorkspace(join(root,host)),kind:'remote' as const,host})
+    const first=ssh('first'),second=ssh('second')
+    const session:any={open:true,willDestroy$:new Subject(),ref(){},unref(){},async openSFTP(){return sftpFixture()}}
+    const key=(w:typeof local)=>w.kind==='remote'?w.host:'local'
+    for(const w of [local,wsl,first,second])await mkdir(w.root)
+    const bytes=Buffer.alloc(345678,0xab)
+    for(const [i,[from,to]] of [[local,wsl],[wsl,local],[first,wsl],[wsl,first],[local,first],[first,local],[first,second]].entries()){
+        for(const cut of [false,true]){
+            const name='folder '+i+cut,path=join(from.root,name)
+            await mkdir(path);await writeFile(join(path,'a.bin'),bytes)
+            const source={workspace:from,path,hostKey:key(from),remote:session,cut}
+            await pasteWorkspaceItem(source,to,'.',key(to),session)
+            assert.deepEqual(await readFile(join(to.root,name,'a.bin')),bytes)
+            if(cut)await assert.rejects(readFile(join(path,'a.bin')),{code:'ENOENT'})
+            else {
+                await assert.rejects(pasteWorkspaceItem({...source,cut:true},to,'.',key(to),session),/already exists/)
+                assert.deepEqual(await readFile(join(path,'a.bin')),bytes)
+            }
+        }
+    }
+    const path=join(local.root,'keep')
+    await writeFile(path,'original')
+    const run=second.run
+    second.run=(command,...args)=>command.startsWith('sha256sum')?Promise.resolve({stdout:'0'.repeat(64)+'  -',exitCode:0,stderr:''}):run(command,...args)
+    await assert.rejects(pasteWorkspaceItem({workspace:local,path,hostKey:'local',cut:true},second,'.',key(second),session),/verification failed/)
+    assert.equal(await readFile(path,'utf8'),'original')
+})
