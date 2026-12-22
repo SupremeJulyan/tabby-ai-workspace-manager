@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto'
 import { t } from '../shared/i18n'
 import { currentCliPath } from './cli-path'
 import { workspaceCatalogPath, registerActiveWorkspace } from '../arw-cli/workspace-catalog'
+import { nativeTransfers } from '../adapters/native-transfer'
 import { sftpCopy } from '../adapters/sftp-copy'
 import { RemotePathGuard } from '../security/remote-path'
 import { Injectable } from '@angular/core'
@@ -190,7 +191,7 @@ export class AiLauncherService {
                     server = new ForwardingServer({ activityScope: remote ? activityScope(source) : undefined, workspace: { id: workspace.id, root: workspace.root, host: workspace.host },
                         terminalOnly:()=>isTerminalCommandMode(source),
                         git:remote?gitRelayOperation(remote,workspace.root,join(dirname(this.auditFile??workspaceCatalogPath()),'git-relay')):undefined,
-                        copy: remote?sftpCopy(() => remote.openSFTP(), new RemotePathGuard(workspace.root, (command, signal) => workspace.run(command, signal))):undefined,
+                        copy: remote?sftpCopy(() => remote.openSFTP(), new RemotePathGuard(workspace.root, (command, signal) => workspace.run(command, signal)), nativeTransfers(this.platform)):undefined,
                         list: async path => ({ entries: await cliFiles.list(path) }),
                         fileSize:workspace.fileSize?workspace.fileSize.bind(workspace):undefined,
                         readRange:workspace.readByteRange?((path,offset,length,signal)=>workspace.readByteRange!(path,offset,length,signal)):undefined,

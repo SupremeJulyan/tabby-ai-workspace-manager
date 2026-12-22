@@ -3,6 +3,10 @@ import { commands } from './commands'
 import { redactSensitiveText } from '../shared/redact'
 import { leafName } from '../shared/workspace-name'
 
+export class ActivityAborted extends Error {
+    constructor() { super('ARW activity stopped by the user.') }
+}
+
 export type ActivityStatus = 'running'|'success'|'error'|'denied'|'aborted'
 export interface AgentActivity {
     terminalScope?: string

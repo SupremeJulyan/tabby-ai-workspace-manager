@@ -19,8 +19,13 @@ export async function transfer(direction:'upload'|'download',args: Record<string
   const target=endpoint(direction==='upload'?(args.remotePath??args.target):(args.localPath??args.target),direction==='upload');
   if (args.recursive !== undefined && typeof args.recursive !== 'boolean') throw new Error('recursive must be boolean');
   const control = (args: Record<string, unknown>) => invoke(direction==='upload'?'remote_upload':'remote_download', args);
+  let progressSupported=false;
   const stat = async (entry: Endpoint): Promise<{exists: boolean; directory?: boolean}> => {
-    if (entry.remote) return await control({action: 'stat', path: entry.path}) as {exists: boolean; directory?: boolean};
+    if (entry.remote) {
+      const result = await control({action: 'stat', path: entry.path});
+      progressSupported = result.nativeProgress === true;
+      return result as {exists: boolean; directory?: boolean};
+    }
     const info = await lstat(entry.path).catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
     if (info?.isSymbolicLink()) throw new Error('Transfers do not follow symbolic links');
     return {exists: !!info, directory: info?.isDirectory()};
@@ -63,7 +68,7 @@ export async function transfer(direction:'upload'|'download',args: Record<string
     if (to.remote) {
       const local = await open(from.path, 'r');
       try {
-        const opened = await control({action: 'open-write', path: to.path});
+        const opened = await control({action: 'open-write', path: to.path, ...(progressSupported ? {size:(await local.stat()).size} : {})});
         transferId = text(opened.transferId, 'transferId');
         const buffer = Buffer.alloc(256 * 1024);
         while (true) {
@@ -81,7 +86,7 @@ export async function transfer(direction:'upload'|'download',args: Record<string
       const temporary = join(dirname(to.path), '.arw-copy-' + randomUUID());
       const local = await open(temporary, 'wx', 0o600);
       try {
-        const opened = await control({action: 'open-read', path: from.path});
+        const opened = await control({action: 'open-read', path: from.path, ...(progressSupported ? {confirmDownload:true} : {})});
         transferId = text(opened.transferId, 'transferId');
         while (true) {
           const result = await control({action: 'read', transferId});
@@ -89,13 +94,17 @@ export async function transfer(direction:'upload'|'download',args: Record<string
           if (data.length > 349528 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) throw new Error('Invalid copy chunk');
           const chunk = Buffer.from(data, 'base64');
           await local.writeFile(chunk); bytes += chunk.length;
-          if (result.eof === true) { transferId = undefined; break; }
+          if (result.eof === true) { if (!progressSupported) transferId = undefined; break; }
           if (!chunk.length) throw new Error('Copy transfer made no progress');
         }
         await local.close();
         // Exclusive copy also works where hard links are emulated with symlinks
         // (for example PRoot); the published download must be a regular file.
         await copyFile(temporary, to.path, constants.COPYFILE_EXCL);
+        if (transferId) {
+          await control({action:'close', transferId});
+          transferId = undefined;
+        }
       } finally {
         await local.close();
         await unlink(temporary).catch(() => undefined);

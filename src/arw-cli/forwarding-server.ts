@@ -13,7 +13,7 @@ import { workspaceCatalogPath } from './workspace-catalog';
 import { CommandPathError, RemotePathError, RemotePathGuard } from '../security/remote-path';
 import { commands } from './commands';
 import { fileOperation, integer, object, text, selectBytes } from './operations';
-import { agentActivity } from './agent-activity';
+import { agentActivity, ActivityAborted } from './agent-activity';
 import { arwTextLimit } from './text-limit';
 import { remoteSnapshotDiffCommand, remoteSnapshotRestoreCommand } from './remote-snapshot';
 
@@ -29,7 +29,7 @@ export interface ForwardingBackend {
   terminalOnly?():boolean;
   onRequestFinished?(operation:string,error?:unknown):void;
   git?(direction:'pull'|'push',path:string,signal:AbortSignal):Promise<unknown>;
-  copy?(args: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
+  copy?(args: Record<string, unknown>, signal: AbortSignal, lifetime?: AbortSignal): Promise<unknown>;
   validateCommand?(command: string, signal: AbortSignal): Promise<void>;
 }
 
@@ -56,10 +56,6 @@ function retainOutput(id:string,workspaceId:string,stdout:Buffer,stderr:Buffer){
   timer.unref?.()
   retainedOutputs.set(id,{workspaceId,stdout,stderr,timer})
   retainedBytes+=size
-}
-
-class ActivityAborted extends Error {
-  constructor() { super('ARW activity stopped by the user.'); }
 }
 
 function requestError(error:unknown) {
@@ -293,7 +289,7 @@ export class ForwardingServer {
     if(this.backend.terminalOnly?.()&&!['run_remote_command','remote_output'].includes(String(input.name)))throw new CommandPolicyError("Terminal mode uses arw exec and arw output.");
     const spec = Object.values(commands).find(command => command.tool === input.name);
     if (!spec) throw new Error('Unsupported CLI operation');
-    const fields = ['remote_upload','remote_download'].includes(String(input.name)) ? ['action', 'path', 'transferId', 'data'] : spec.fields;
+    const fields = ['remote_upload','remote_download'].includes(String(input.name)) ? ['action', 'path', 'transferId', 'data', 'size', 'confirmDownload'] : spec.fields;
     if (Object.keys(values).some(key => key !== 'workspaceId' && !fields.includes(key))) throw new Error('Unsupported argument for this CLI operation');
     switch (input.name) {
       case 'current_remote_file':
@@ -303,7 +299,7 @@ export class ForwardingServer {
         if (!this.backend.copy) throw new Error('SFTP copy is unavailable for this workspace');
         const actions=input.name==='remote_upload'?['stat','mkdir','open-write','write','close','cancel']:['stat','open-read','read','close','cancel'];
         if(!actions.includes(text(values.action,'action')))throw new Error('Unsupported transfer action');
-        return this.backend.copy(values, signal);
+        return this.backend.copy(values, signal, this.controller.signal);
       }
       case 'remote_git_pull':
       case 'remote_git_push': {

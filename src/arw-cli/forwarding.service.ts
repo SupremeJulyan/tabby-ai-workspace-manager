@@ -5,6 +5,7 @@ import { isTerminalCommandMode, runTerminalCommand } from '../shared/terminal-co
 import { t } from '../shared/i18n'
 import { registerActiveWorkspace, workspaceCatalogPath } from './workspace-catalog'
 import { arwCommandName } from './command-name'
+import { nativeTransfers } from '../adapters/native-transfer'
 import { sftpCopy } from '../adapters/sftp-copy'
 import { RemotePathGuard } from '../security/remote-path'
 import { Injectable } from '@angular/core'
@@ -144,7 +145,7 @@ export class ForwardingService {
                 workspace: { id: workspaceId, root, host: session.profile.options.host },
                 terminalOnly:()=>isTerminalCommandMode(tab),
                 git:gitRelayOperation(session,root,join(tabbyConfigPath?join(dirname(tabbyConfigPath),'omw'):dirname(workspaceCatalogPath()),'git-relay')),
-                copy: sftpCopy(() => session.openSFTP(), new RemotePathGuard(root, (command, signal) => workspace.run(command, signal))),
+                copy: sftpCopy(() => session.openSFTP(), new RemotePathGuard(root, (command, signal) => workspace.run(command, signal)), nativeTransfers(this.platform)),
                 list: async (input, signal) => {
                     signal.throwIfAborted()
                     const files = await cliFiles.list(input)

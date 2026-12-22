@@ -27,6 +27,7 @@ import { ArwContextMenuProvider } from './providers/context-menu.provider'
 import { WorkspacesService } from './services/workspaces.service'
 import { GitTasksService } from './services/git-tasks.service'
 import { installUserCli, attachCliUninstall } from './arw-ai-cli/cli-lifecycle'
+import { nativeTransfers } from './adapters/native-transfer'
 import { ProjectStore } from './arw-tree/project.store'
 import { TabRecoveryProvider } from 'tabby-core'
 import { FileRecoveryProvider } from './providers/file-recovery.provider'
@@ -43,7 +44,7 @@ import { FileRecoveryProvider } from './providers/file-recovery.provider'
         WorkspaceRegistry, SidebarService, AiLauncherService,
         { provide: ProjectStore, useFactory: (config:ConfigService, platform?:PlatformService, notifications?:NotificationsService) => {
             const configPath=platform?.getConfigPath()
-            const store=new ProjectStore(config,configPath?join(dirname(configPath), 'omw', 'workspaces.json'):undefined)
+            const store=new ProjectStore(config,configPath?join(dirname(configPath), 'omw', 'workspaces.json'):undefined,nativeTransfers(platform))
             void (platform?store.restoreLocal():store.syncCatalog()).catch(error=>logOperation('自动恢复工作区转发',{error:String(error)}))
             return store
         }, deps: [ConfigService,PlatformService,NotificationsService] },

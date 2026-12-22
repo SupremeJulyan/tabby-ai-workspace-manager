@@ -4,6 +4,7 @@ import { activityScope } from '../arw-cli/agent-activity'
 import { isTerminalCommandMode, runTerminalCommand, setTerminalCommandMode, terminalCommandTarget } from '../shared/terminal-command'
 import type { BaseTerminalTabComponent } from 'tabby-terminal'
 import { t } from '../shared/i18n'
+import type { StartTransfer } from '../adapters/sftp-copy'
 import { sftpCopy } from '../adapters/sftp-copy'
 import { RemotePathGuard } from '../security/remote-path'
 import { Subject } from 'rxjs'
@@ -69,7 +70,7 @@ export class ProjectStore {
     private catalogWrite: Promise<void> = Promise.resolve()
     private forwards = new Map<string,ProjectForwarding>()
     private aiUsers = new Map<string,number>()
-    constructor (private config: ConfigService, private catalogFile?: string) {}
+    constructor (private config: ConfigService, private catalogFile?: string, private startTransfer?: StartTransfer) {}
     connection (id: string, source?: object): string|undefined {
         const entry=this.forwards.get(id)
         return entry && (!source || entry.source === source) && (!entry.remote || entry.remote.open) ? entry.configPath : undefined
@@ -160,7 +161,7 @@ export class ProjectStore {
                 this.setState(project.id,error===undefined?'forwarding':'error',operation,error)
             },
             git: remote?gitRelayOperation(remote,workspace.root,join(dirname(this.catalogFile??workspaceCatalogPath()),'git-relay')):undefined,
-            copy: remote ? sftpCopy(() => remote.openSFTP(), new RemotePathGuard(workspace.root, (command, signal) => workspace.run(command, signal))) : undefined,
+            copy: remote ? sftpCopy(() => remote.openSFTP(), new RemotePathGuard(workspace.root, (command, signal) => workspace.run(command, signal)), this.startTransfer) : undefined,
             list:async(path,signal)=>{signal.throwIfAborted();return {entries:await cliFiles.list(path)}},
             fileSize:workspace.fileSize?workspace.fileSize.bind(workspace):undefined,
             readRange:workspace.readByteRange?((path,offset,length,signal)=>workspace.readByteRange!(path,offset,length,signal)):undefined,

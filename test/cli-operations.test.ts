@@ -107,8 +107,15 @@ test('CLI performs structured reads and listings, searches, edits, and file mana
 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'arw-operations-'));
   const workspace = localWorkspace(root);
+  const progress:Array<{direction:string;name:string;size?:number;bytes:number;success?:boolean}>=[];
+  let cancel=false;
   const server = new ForwardingServer({workspace: {id: 'fixture', root, host: 'localhost'},
-    copy: sftpCopy(async () => sftpFixture(), new RemotePathGuard(root, (command, signal) => workspace.run(command, signal))),
+    copy: sftpCopy(async () => sftpFixture(), new RemotePathGuard(root, (command, signal) => workspace.run(command, signal)),
+      (direction,name,size)=>{
+        const item={direction,name,size,bytes:0,success:undefined as boolean|undefined};
+        progress.push(item);
+        return {advance:n=>{item.bytes+=n},finish:success=>{item.success=success},isCancelled:()=>cancel};
+      }),
     list: async path => ({entries: await workspace.list(path)}),
     read: path => workspace.read(path),
     write: (path, content, _signal, hash) => workspace.write(path, content, hash),
@@ -184,6 +191,19 @@ test('CLI performs structured reads and listings, searches, edits, and file mana
   assert.deepEqual(await readFile(join(downloadDir, 'folder-upload', 'source.bin')), binary);
   await assert.rejects(cli('download', 'folder-upload/source.bin', downloadDir), /already exists/);
   await assert.rejects(cli('upload', source, 'folder-upload'), /already exists/);
+  assert.deepEqual(progress,['write','read','read'].map(direction=>({
+    direction,name:'source.bin',size:binary.length,bytes:binary.length,success:true,
+  })));
+  cancel=true;
+  try {
+    const cancelled=join(root,'cancelled');
+    await mkdir(cancelled);
+    for(const args of [['upload',source,cancelled],['download','folder-upload/source.bin',cancelled]]){
+      await assert.rejects(cli(...args),(error:any)=>error.code===130&&JSON.parse(error.stderr).code==='ARW_ABORTED');
+      assert.equal(progress.at(-1)?.success,false);
+      assert.deepEqual(await (await import('node:fs/promises')).readdir(cancelled),[]);
+    }
+  } finally {cancel=false}
   await assert.rejects(cli('upload', source, 'folder-upload/source.bin'), /destination must be an existing directory/);
   await assert.rejects(cli('download', 'folder-upload', join(root, 'missing-directory')), /destination must be an existing directory/);
   const command = await execute(process.execPath, [resolve('dist/arw.cjs'), '--id', 'fixture', 'exec', '--raw', "printf '%070000d' 1"], {env: {...process.env, TABBY_CONFIG_DIRECTORY: root}});
