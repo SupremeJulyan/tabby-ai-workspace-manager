@@ -2370,7 +2370,7 @@ test('remote sidebar right-click downloads files and folders through native Tabb
         await tree.refresh();await tree.open(tree.nodes.find(node=>node.name==='A'));await tree.open(tree.nodes.find(node=>node.name==='B'))
         const nodes=tree.nodes
         tree.showNodeContextMenu(tree.nodes.find(node=>node.name==='c.bin'),event)
-        assert.equal(menu[0].enabled,true);assert.match(menu[0].label,/下载/)
+        assert.equal(menu[0].enabled,true);assert.equal(menu[0].label,'下载至…')
         assert.ok(menu.find(item=>item.label==='复制路径'))
         menu.find(item=>item.label==='复制路径').click();assert.equal(clipboard,join(directory,'c.bin'),'copy path resolves remote relative entries against their workspace root')
         await menu[0].click()
@@ -2379,6 +2379,7 @@ test('remote sidebar right-click downloads files and folders through native Tabb
         await tree.up()
         const before=tree.nodes,breadcrumb=tree.breadcrumb
         tree.showNodeContextMenu(tree.nodes.find(node=>node.name==='B'),event)
+        assert.equal(menu[0].label,'下载至…')
         assert.equal(menu.find(item=>item.label==='添加到工作区').enabled,false)
         menu.find(item=>item.label==='复制路径').click();assert.equal(clipboard,join(root,'A/B'))
         await menu[0].click()

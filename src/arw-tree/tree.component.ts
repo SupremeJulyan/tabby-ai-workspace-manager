@@ -1600,7 +1600,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             })
         }
         if(workspace?.kind==='remote'&&remote)items.unshift({
-            label:node.directory?t('下载目录到本地…'):t('下载到本地…'),
+            label:t('下载至…'),
             enabled:remote.open&&!node.symlink&&!node.loading&&!this.downloadingNodes.has(node),
             click:async()=>{
                 if(this.downloadingNodes.has(node))return
