@@ -35,6 +35,22 @@ export const TREE_TEMPLATE = `
   <button *ngIf="selection?.workspace" class="icon-button" (click)="copyDirectory()" [title]="'复制路径' | arwTranslate" [attr.aria-label]="'复制路径' | arwTranslate"><i class="far fa-copy"></i></button>
   <span *ngIf="!selection?.workspace" class="current-directory-path">{{workspaceLabel}}</span>
 </div>
+  <div class="git-setup-form upload-target" *ngIf="uploadDialog as dialog" (keydown.escape)="!uploadBusy && (uploadDialog=undefined)">
+    <strong>{{ '上传至…' | arwTranslate }}</strong>
+    <small [title]="dialog.paths.join(' · ')">{{dialog.paths.join(' · ')}}</small>
+    <select [disabled]="uploadBusy || dialog.connecting" [ngModel]="dialog.account" (ngModelChange)="selectUploadAccount($event)" [attr.aria-label]="'远程主机和账号' | arwTranslate">
+      <option value="">{{ (dialog.accounts.size ? '远程主机和账号' : '请先连接远程主机') | arwTranslate }}</option>
+      <option *ngFor="let entry of dialog.accounts | keyvalue" [value]="entry.key">{{entry.key}}</option>
+    </select>
+    <small *ngIf="dialog.connecting">{{ '正在连接 SSH…' | arwTranslate }}</small>
+    <label *ngIf="dialog.account && !dialog.connecting">{{ '目标目录' | arwTranslate }}
+      <input [disabled]="uploadBusy" list="arw-upload-paths" [ngModel]="dialog.directory" (ngModelChange)="suggestUploadDirectory($event)" (keydown.enter)="submitUpload()" (keydown.tab)="dialog.candidates.length && $event.preventDefault(); dialog.candidates.length && suggestUploadDirectory(dialog.candidates[0])">
+      <datalist id="arw-upload-paths"><option *ngFor="let path of dialog.candidates" [value]="path"></option></datalist>
+    </label>
+    <small role="alert" *ngIf="dialog.error">{{dialog.error}}</small>
+    <div class="git-setup-actions"><button (click)="uploadBusy ? cancelUpload() : uploadDialog=undefined">{{ '取消' | arwTranslate }}</button>
+      <button type="submit" [disabled]="uploadBusy || dialog.connecting || !dialog.account || !dialog.directory.startsWith('/')" (click)="submitUpload()">{{ '上传' | arwTranslate }}</button></div>
+  </div>
   <nav class="view-tabs" [attr.aria-label]="'工作区视图' | arwTranslate">
     <button [class.selected]="mode==='files'" (click)="setMode('files')"><i class="far fa-folder"></i> {{ '文件' | arwTranslate }}</button>
     <button [class.selected]="mode==='git'" [disabled]="!selection?.workspace" (click)="showGit()"><i class="fas fa-code-branch"></i> Git <span class="count" *ngIf="changeCount">{{changeCount}}</span></button>
@@ -146,6 +162,7 @@ export const TREE_STYLES = scaleTypography(`
 .error>span{flex:1;min-width:0;white-space:pre-wrap}.error>.dismiss-error{flex:none;align-self:flex-start;margin-left:auto;width:20px;height:20px;color:inherit}
 .directory-completion{position:relative;flex:1;min-width:0}.directory-display,.directory-ghost{position:absolute;inset:1px;overflow:hidden;pointer-events:none;padding:5px 9px;white-space:pre;line-height:inherit}.directory-ghost{color:var(--arw-muted)}.directory-ghost>span{display:block;width:max-content}.directory-ghost-prefix{color:transparent}
 .git-setup-form{display:flex;flex-direction:column;gap:14px;min-width:0;margin:0 12px 14px;padding:16px;border:1px solid var(--arw-border);border-radius:8px;background:color-mix(in srgb,currentColor 3%,transparent);font-size:11px}
+.upload-target{max-height:45vh;overflow:auto;flex:none}.upload-target select{background:var(--arw-hover);color:inherit;border:1px solid var(--arw-border);padding:6px;border-radius:5px;width:100%}.upload-target small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:none}
 .git-setup-form>strong{font-size:13px;font-weight:600}
 .git-setup-target{display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--arw-muted);font-size:10px}
 .git-setup-target code{display:block;padding:8px;border-radius:4px;background:#0002;color:inherit;font-size:10px;line-height:1.6;white-space:normal;overflow-wrap:anywhere;user-select:text}

@@ -1,3 +1,4 @@
+import type { SSHProfile } from 'tabby-ssh'
 import { terminalLocalWorkspace } from '../adapters/wsl-workspace'
 import { isMsysTerminal } from '../shared/msys-directory'
 import { isWslTerminal, resolveTerminalWorkspacePath, terminalWorkspaceDisplayPath } from '../shared/wsl-directory'
@@ -31,7 +32,7 @@ import { remoteWorkspace } from '../adapters/remote-workspace'
 import { uploadSftpItems } from '../adapters/sftp-upload'
 import { localFilePaths, uploadLocalItems } from './local-upload'
 import { downloadSftpItem } from '../adapters/sftp-download'
-import { isSshTab, SSHTabComponent } from '../adapters/ssh-compat'
+import { isSshTab, SSHTabComponent, SSHSession } from '../adapters/ssh-compat'
 import { ArwPreviewComponent } from './preview.component'
 import { previewKind } from './preview/model'
 import { ArwEditorComponent } from './editor.component'
@@ -133,13 +134,105 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     private createMenuItems(workspace:Workspace,directory:string) {
         const items=[false,true].map(isDirectory=>({label:isDirectory?t('新建文件夹'):t('新建文件'),enabled:!this.fileActionBusy,click:()=>this.beginCreate(workspace,directory,isDirectory)}))
-        if(workspace.kind==='local'&&!this.terminalMode){
-            for(const folder of [false,true])items.push({
-                label:folder?t('上传文件夹'):t('上传文件'),enabled:this.canUpload,
-                click:()=>{void this.uploadItems(workspace,directory,folder?'folder':'files')},
-            })
-        }
         return items
+    }
+    uploadDialog?: {
+        workspace:Workspace; paths:string[]; accounts:Map<string,{session?:SSHSession;connect?:()=>Promise<SSHSession>}>; account:string; connecting:boolean
+        directory:string; candidates:string[]; revision:number; error:string
+    }
+    private completionTimer?:ReturnType<typeof setTimeout>
+    openUpload(workspace:Workspace,nodes:TreeNode[]):void {
+        const accounts:NonNullable<typeof this.uploadDialog>['accounts']=new Map()
+        for(const tab of this.registry.connectedSshTabs??[]){
+            const session=tab.sshSession
+            if(!session?.open)continue
+            const {host,port,user}=session.profile.options
+            const key=host+(port&&port!==22?':'+port:'')+' — '+(session.authUsername||user||tab.profile.name)
+            accounts.set(key,{session})
+        }
+        const paths=topLevelItems(workspace,nodes.map(node=>node.path))
+        this.uploadDialog={workspace,paths,accounts,account:'',directory:'/',candidates:[],revision:0,error:'',connecting:false}
+        this.render()
+        void this.loadUploadProfiles(accounts).catch(error=>this.notifications.error(t('上传失败'),String(error)))
+    }
+    private async loadUploadProfiles(accounts:NonNullable<typeof this.uploadDialog>['accounts']):Promise<void>{
+        const profiles=this.profiles
+        if(!profiles?.getProfiles)return
+        const saved=await profiles.getProfiles({includeBuiltin:true,clone:true})
+        if(this.uploadDialog?.accounts!==accounts)return
+        for(const profile of saved){
+            if(profile.type!=='ssh'||profile.isTemplate||!profile.id||this.config?.store.profileBlacklist?.includes(profile.id))continue
+            const {host,port,user}=profiles.getConfigProxyForProfile<SSHProfile>(profile).options
+            if(!host)continue
+            const key=host+(port&&port!==22?':'+port:'')+' — '+(user||t('登录时询问'))
+            if(accounts.has(key))continue
+            accounts.set(key,{connect:async()=>{
+                const opened=await profiles.openNewTabForProfile(profile)
+                const tab=(opened as SplitTabComponent|null)?.getFocusedTab?.()??opened
+                if(!tab||!isSshTab(tab))throw new Error(t('无法创建工作区终端'))
+                for(let attempt=0;attempt<300&&this.uploadDialog?.accounts===accounts;attempt++){
+                    if(tab.sshSession?.open)return tab.sshSession
+                    await new Promise(resolve=>setTimeout(resolve,300))
+                }
+                throw new Error(t('请先连接远程主机'))
+            }})
+        }
+        this.render()
+    }
+    async selectUploadAccount(account:string):Promise<void> {
+        const dialog=this.uploadDialog
+        if(!dialog||dialog.connecting)return
+        dialog.account=account;dialog.error=''
+        const entry=dialog.accounts.get(account)
+        if(!entry)return
+        if(!entry.session?.open&&entry.connect){
+            dialog.connecting=true;this.render()
+            try {entry.session=await entry.connect()}
+            catch(error){dialog.error=String(error);dialog.account=''}
+            finally {dialog.connecting=false;this.render()}
+        }
+        if(this.uploadDialog===dialog&&dialog.account)this.suggestUploadDirectory('/')
+    }
+    suggestUploadDirectory(value:string):void {
+        clearTimeout(this.completionTimer)
+        const dialog=this.uploadDialog
+        if(!dialog)return
+        dialog.directory=value;dialog.candidates=[];dialog.error=''
+        const revision=++dialog.revision,session=dialog.accounts.get(dialog.account)?.session
+        if(!session?.open||!value.startsWith('/'))return
+        this.completionTimer=setTimeout(async()=>{
+            const slash=value.lastIndexOf('/'),parent=value.slice(0,slash+1),prefix=value.slice(slash+1)
+            try {
+                const entries=await (await session.openSFTP()).readdir(parent)
+                if(dialog!==this.uploadDialog||revision!==dialog.revision)return
+                dialog.candidates=entries.filter(e=>e.isDirectory&&!e.isSymlink&&e.name!=='.'&&e.name!=='..'&&e.name.startsWith(prefix))
+                    .map(e=>parent+e.name+'/').sort().slice(0,30)
+            } catch { /* A partial path may not exist yet. Validate it on submit. */ }
+            this.render()
+        },160)
+    }
+    async submitUpload():Promise<void> {
+        const dialog=this.uploadDialog,remote=dialog?.accounts.get(dialog.account)?.session
+        if(!dialog||!remote||this.uploadBusy)return
+        const root=posix.resolve('/',dialog.directory)
+        if(!remote.open||!dialog.directory.startsWith('/')){dialog.error=t('请选择远程目录');this.render();return}
+        const controller=new AbortController()
+        this.uploadController=controller;this.uploadBusy=true;this.uploadPath=root;this.render()
+        try {
+            if(!(await (await remote.openSFTP()).stat(root)).isDirectory)throw new Error(t('请选择远程目录'))
+            const target=remoteWorkspace(remote,root)
+            for(const path of dialog.paths){
+                controller.signal.throwIfAborted()
+                this.uploadPath=path;this.render()
+                await pasteWorkspaceItem({path,workspace:dialog.workspace,hostKey:'local'},target,'.',dialog.account,remote,controller.signal)
+            }
+            this.uploadDialog=undefined
+            this.notifications.info(t('上传完成'),dialog.account+' '+root)
+        } catch(error) {
+            if(!controller.signal.aborted)dialog.error=String(error)
+        } finally {
+            this.uploadController=undefined;this.uploadBusy=false;this.uploadPath='';this.render()
+        }
     }
     private draggedItems?:{workspace:Workspace;paths:string[]}
     private fileScrollPositions=new WeakMap<object,Map<string,number>>()
@@ -286,7 +379,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         const target = node?.directory && !node.symlink ? node.path : this.relativePath || '.'
         await this.uploadItems(workspace,target,event)
     }
-    private async uploadItems(workspace:Workspace,target:string,input:DragEvent|'folder'|'files'):Promise<void>{
+    private async uploadItems(workspace:Workspace,target:string,input:DragEvent):Promise<void>{
         if(!this.canUpload || workspace!==(this.browserWorkspace??this.selection?.workspace))return
         const remote=this.selection?.remote
         const tab = this.activeTab, version = this.version
@@ -295,10 +388,9 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         try {
             const progress=(name:string)=>{this.uploadPath=name;this.render()}
             if(workspace.kind==='local'){
-                const sources=input==='folder'?[await this.platform.pickDirectory()].filter(Boolean)
-                    :input==='files'?await this.platform.startUpload({multiple:true}):localFilePaths(input.dataTransfer!.files)
+                const sources=localFilePaths(input.dataTransfer!.files)
                 if(sources.length)await uploadLocalItems(workspace.root,target,sources,controller.signal,progress)
-            }else if(remote&&typeof input!=='string'){
+            }else if(remote){
                 const items=await this.platform.startUploadFromDragEvent(input,true)
                 await uploadSftpItems(remote,workspace,[items],target,controller.signal,progress)
             }
@@ -1492,6 +1584,10 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
                 items.unshift({label:t('粘贴'),click:()=>this.pasteIntoWorkspace(workspace,directory)})
             }
         }
+        if(workspace?.kind==='local'&&!this.terminalMode)items.unshift({
+            label:t('上传至…'),enabled:!this.uploadBusy&&selected.every(item=>!item.symlink&&!item.loading),
+            click:()=>this.openUpload(workspace,selected),
+        })
         if(workspace&&node.directory){
             const root=workspacePath(workspace.kind).resolve(workspace.root,node.path)
             items.unshift({
@@ -2050,5 +2146,5 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     ngAfterViewInit():void{this.viewReady=true;this.restoreFileScroll();this.watchWorkspace()}
     private disposeWorkspaceWatch():void{clearTimeout(this.workspaceChangeTimer);this.watchController?.abort();this.snapshotController?.abort();this.snapshotController=undefined;this.watchController=undefined;this.watchedWorkspace=undefined;this.snapshotInputs=[]}
-    ngOnDestroy():void{this.treeAbort?.abort();this.disposeWorkspaceWatch();this.cancelUpload();this.gitSetupController?.abort();this.viewReady=false;this.unsubscribeActivity();clearTimeout(this.activityRender);this.gitAbort?.abort();this.subscription.unsubscribe();this.stopForwarding()}
+    ngOnDestroy():void{clearTimeout(this.completionTimer);this.uploadDialog=undefined;this.treeAbort?.abort();this.disposeWorkspaceWatch();this.cancelUpload();this.gitSetupController?.abort();this.viewReady=false;this.unsubscribeActivity();clearTimeout(this.activityRender);this.gitAbort?.abort();this.subscription.unsubscribe();this.stopForwarding()}
 }

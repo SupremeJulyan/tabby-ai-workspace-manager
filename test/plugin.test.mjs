@@ -2427,6 +2427,10 @@ test('explorer multiselect confirms batch copy, move, rename and permanent delet
         await tree.clickNode(node('b.txt'),{ctrlKey:true})
         assert.deepEqual([...tree.fileSelection.paths],['a.txt','b.txt'])
         tree.showNodeContextMenu(node('a.txt'),event)
+        assert.equal(menu.filter(item=>item.label.startsWith('上传')).map(item=>item.label).join(), '上传至…')
+        menu.find(item=>item.label==='上传至…').click()
+        assert.equal(tree.uploadDialog.paths.length,2)
+        tree.uploadDialog=undefined
         menu.find(item=>item.label==='复制').click()
         tree.showNodeContextMenu(node('target'),event)
         await menu.find(item=>item.label==='粘贴').click()

@@ -17,10 +17,10 @@ export function canPasteWorkspaceItem(source:CopySource,target:Workspace,hostKey
 }
 
 async function copyDestination(source:CopySource,target:Workspace,directory:string):Promise<string> {
-    const paths=workspacePath(target.kind),name=paths.basename(source.path)
+    const paths=workspacePath(target.kind),sourcePaths=workspacePath(source.workspace.kind),name=sourcePaths.basename(source.path)
     let isDirectory=false
     try {
-        const parent=paths.dirname(source.path)
+        const parent=sourcePaths.dirname(source.path)
         const entries=await source.workspace.list(parent)
         isDirectory=entries.find(entry=>entry.name===name)?.directory??false
     } catch { /* Keep paste available for workspace adapters without parent listings. */ }
@@ -35,14 +35,17 @@ async function copyDestination(source:CopySource,target:Workspace,directory:stri
 }
 
 /** Copy locally or on the shared remote host; use SFTP between local and remote. */
-export async function pasteWorkspaceItem(source:CopySource,target:Workspace,directory:string,hostKey:string,targetRemote?:SSHSession):Promise<void> {
+export async function pasteWorkspaceItem(source:CopySource,target:Workspace,directory:string,hostKey:string,targetRemote?:SSHSession,signal?:AbortSignal):Promise<void> {
     if(!canPasteWorkspaceItem(source,target,hostKey))throw new Error('Copy requires source and destination on the same host and account')
     const paths=workspacePath(target.kind), destination=await copyDestination(source,target,directory)
     if(source.workspace.kind!==target.kind){
         const uploading=target.kind==='remote', remote=uploading?targetRemote:source.remote
         const remoteWorkspace=uploading?target:source.workspace
         if(!remote?.open)throw new Error('Source or destination SSH session is disconnected')
+        signal?.throwIfAborted()
         const controller=new AbortController(),closed=remote.willDestroy$.subscribe(()=>controller.abort())
+        const cancel=()=>controller.abort()
+        signal?.addEventListener('abort',cancel,{once:true})
         remote.ref()
         try{
             const guard=new RemotePathGuard(remoteWorkspace.root,(command,signal)=>remoteWorkspace.run(command,signal))
@@ -56,7 +59,7 @@ export async function pasteWorkspaceItem(source:CopySource,target:Workspace,dire
                 return await copy(args,args.action==='cancel'?new AbortController().signal:controller.signal) as Record<string,unknown>
             }
             await transfer(uploading?'upload':'download',{source:source.path,target:destination,recursive:true},invoke)
-        }finally{closed.unsubscribe();controller.abort();remote.unref()}
+        }finally{signal?.removeEventListener('abort',cancel);closed.unsubscribe();controller.abort();remote.unref()}
         return
     }
     if(target.kind==='local'){
