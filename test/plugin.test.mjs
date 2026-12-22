@@ -2433,7 +2433,9 @@ test('explorer multiselect confirms batch copy, move, rename and permanent delet
         assert.equal(tree.uploadDialog.paths.length,2)
         tree.uploadDialog=undefined
         menu.find(item=>item.label==='复制').click()
+        assert.ok(notices.at(-1)[0].includes(join(root,'a.txt')))
         tree.showNodeContextMenu(node('target'),event)
+        assert.ok(!menu.some(item=>['复制','剪切','移动'].includes(item.label)))
         await menu.find(item=>item.label==='粘贴').click()
         await assert.rejects(fs.readFile(join(root,'target/a.txt')),/ENOENT/)
         assert.match(dialogs.at(-1).detail,/a.txt[\s\S]*b.txt[\s\S]*target/)
@@ -2468,6 +2470,22 @@ test('explorer multiselect confirms batch copy, move, rename and permanent delet
         assert.equal(await fs.readFile(join(root,'a.txt'),'utf8'),'a')
         assert.equal(await fs.readFile(join(root,'b.txt'),'utf8'),'do not overwrite')
         assert.equal(await fs.readFile(join(root,'b copy.txt'),'utf8'),'b')
+        tree.showNodeContextMenu(node('b copy.txt'),event)
+        assert.ok(!menu.some(item=>['粘贴','移动'].includes(item.label)))
+        menu.find(item=>item.label==='剪切').click()
+        assert.ok(notices.at(-1)[0].includes('已剪切 '+join(root,'b copy.txt')))
+        tree.showNodeContextMenu(node('target'),event)
+        assert.ok(!menu.some(item=>['复制','剪切'].includes(item.label)))
+        response=0
+        await menu.find(item=>item.label==='粘贴').click()
+        assert.match(dialogs.at(-1).detail,/粘贴成功后将删除源文件/)
+        assert.equal(await fs.readFile(join(root,'b copy.txt'),'utf8'),'b')
+        response=1
+        await menu.find(item=>item.label==='粘贴').click()
+        assert.equal(await fs.readFile(join(root,'target/b copy.txt'),'utf8'),'b')
+        await assert.rejects(fs.stat(join(root,'b copy.txt')),{code:'ENOENT'})
+        tree.showNodeContextMenu(node('target'),event)
+        assert.ok(menu.some(item=>item.label==='剪切')&&!menu.some(item=>item.label==='粘贴'))
     }finally{tree.ngOnDestroy();await fs.rm(root,{recursive:true,force:true,maxRetries:5})}
 })
 

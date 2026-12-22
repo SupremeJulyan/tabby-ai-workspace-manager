@@ -54,7 +54,8 @@ Install and sign in to the AI CLI in the environment that runs it (local or the 
 - Suggestions include keywords and words in the current file and other open files in the same workspace. Type `./` or `../` inside quotes for relative paths. Syntax parsing and completion are disabled for files of 1 MiB or more.
 - Use **Ctrl+D** to select the next occurrence, **Alt+Shift+↑/↓** to add a cursor, **Ctrl+/** to toggle comments and **Ctrl+G** to jump to a line.
 - Review external modification conflicts when saving, and keep local edits if a save fails.
-- In local and WSL workspaces, choose **Upload to…**, select an SSH host and account, and enter a remote directory (Tab to complete). You can still drag files in from the system file manager. SSH drag uploads and right-click downloads require SFTP.
+- In local and WSL workspaces, choose **Upload to…**, select an SSH host and account, and enter a remote directory (Tab to complete). You can still drag files in from the system file manager. SSH drag uploads and **Download to…** require SFTP.
+- Copy, cut and paste across local, WSL and SSH workspaces (Ctrl+C, Ctrl+X, Ctrl+V). Confirm the destination when pasting. Cancel keeps the selection pending. Press Esc in the tree to clear it. Transfers between SSH accounts use a temporary local directory. Cross-system cuts require sha256sum on the remote host and preserve the original on verification failure.
 - Restore editor, preview, and diff tabs, including unsaved content, with Tabby's tab recovery.
 
 | Preview type | Features |

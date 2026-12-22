@@ -10,7 +10,7 @@ import { isTerminalCommandMode, setTerminalCommandMode, terminalCommandTarget } 
 import { openFilePane } from './open-file-pane'
 import { FileSelection } from './file-selection'
 import { topLevelItems, moveWorkspaceItem, deleteWorkspaceItem, renamedPath, createWorkspaceItem } from './workspace-file-actions'
-import { copyWorkspaceItem, copiedWorkspaceItem, pasteWorkspaceItem, canPasteWorkspaceItem } from './workspace-copy'
+import { copyWorkspaceItem, clearWorkspaceClipboard, copiedWorkspaceItem, pasteWorkspaceItem, canPasteWorkspaceItem } from './workspace-copy'
 import { t } from '../shared/i18n'
 import { AfterViewInit, ChangeDetectorRef, Component, OnDestroy } from '@angular/core'
 import { AppService, ConfigService, NotificationsService, PlatformService, ProfilesService, SplitTabComponent, TabsService } from 'tabby-core'
@@ -264,12 +264,12 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         if(node&&!this.fileSelection.paths.has(node.path))this.fileSelection.select(node.path,this.visibleNodes.map(item=>item.path))
         return this.visibleNodes.filter(item=>this.fileSelection.paths.has(item.path))
     }
-    private copySelected(node?:TreeNode):void {
+    private copySelected(node?:TreeNode,cut=false):void {
         const workspace=this.browserWorkspace??this.selection?.workspace,items=this.selectedItems(node)
-        if(!workspace||!items.length||this.fileActionBusy)return
+        if(!workspace||!items.length||this.fileActionBusy||items.some(item=>item.symlink||item.loading))return
         const paths=topLevelItems(workspace,items.map(item=>item.path))
-        copyWorkspaceItem({workspace,path:paths[0],paths,hostKey:this.copyHostKey(workspace),remote:this.selection?.remote??undefined})
-        this.notifications.info(t`已复制 ${paths.length} 项，请在目标目录粘贴`)
+        copyWorkspaceItem({workspace,cut,path:paths[0],paths,hostKey:this.copyHostKey(workspace),remote:this.selection?.remote??undefined})
+        this.notifications.info((cut?t('已剪切'):t('已复制'))+' '+paths.join('、'))
         this.render()
     }
     async deleteSelected(node?:TreeNode):Promise<void> {
@@ -296,7 +296,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             this.cancelRename()
         }catch(error){this.error=String(error);this.render()}
     }
-    private async runFileAction(workspace:Workspace,action:'copy'|'paste'|'move'|'delete'|'rename',inputs:string[],destination:string|undefined,operation:(path:string)=>Promise<void>,version=this.version,confirm=true):Promise<void> {
+    private async runFileAction(workspace:Workspace,action:'copy'|'paste'|'move'|'delete'|'rename',inputs:string[],destination:string|undefined,operation:(path:string)=>Promise<void>,version=this.version,confirm=true,cut=false):Promise<void> {
         if(this.fileActionBusy)return
         const paths=[...inputs],label=action==='copy'?t('复制'):action==='paste'?t('粘贴'):action==='move'?t('移动'):action==='rename'?t('重命名'):t('删除')
         this.fileActionBusy=true;this.render()
@@ -304,7 +304,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         try{
             if(confirm){
                 const confirmation=await this.platform.showMessageBox({type:'warning',message:t`${label} ${paths.length} 项？`,
-                    detail:paths.join('\n')+(destination?`\n${t('目标：')}${workspacePath(workspace.kind).resolve(workspace.root,destination)}`:'')+(action==='delete'?`\n${t('永久删除，不会移入回收站。')}`:''),buttons:[t('取消'),label],defaultId:0,cancelId:0})
+                    detail:(cut?t('粘贴成功后将删除源文件或文件夹。')+'\n':'')+paths.join('\n')+(destination?`\n${t('目标：')}${workspacePath(workspace.kind).resolve(workspace.root,destination)}`:'')+(action==='delete'?`\n${t('永久删除，不会移入回收站。')}`:''),buttons:[t('取消'),label],defaultId:0,cancelId:0})
                 if(confirmation.response!==1)return
             }
             if(version!==this.version||this.browserWorkspace!==workspace&&this.selection?.workspace!==workspace)return
@@ -331,10 +331,11 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         if((event.target as HTMLElement)?.tagName==='INPUT'||this.fileActionBusy)return
         const modifier=event.ctrlKey||event.metaKey
         if(modifier&&event.key.toLowerCase()==='c'){event.preventDefault();this.copySelected()}
+        else if(modifier&&event.key.toLowerCase()==='x'){event.preventDefault();this.copySelected(undefined,true)}
         else if(modifier&&event.key.toLowerCase()==='v'){event.preventDefault();const workspace=this.browserWorkspace??this.selection?.workspace;if(workspace)await this.pasteIntoWorkspace(workspace,this.relativePath||'.')}
         else if(event.key==='Delete'){event.preventDefault();await this.deleteSelected()}
         else if(event.key==='F2'){event.preventDefault();const items=this.selectedItems();if(items.length===1)this.beginRename(items[0])}
-        else if(event.key==='Escape'){this.fileSelection.clear();this.cancelRename()}
+        else if(event.key==='Escape'){clearWorkspaceClipboard();this.fileSelection.clear();this.cancelRename()}
     }
     uploadBusy = false
     uploadPath = ''
@@ -1549,9 +1550,18 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     private async pasteIntoWorkspace(workspace:Workspace,directory:string):Promise<void> {
         const source=copiedWorkspaceItem()
-        if(!source)return
+        if(!source||source.busy)return
         const hostKey=this.copyHostKey(workspace),remote=this.selection?.remote
-        await this.runFileAction(workspace,'paste',source.paths??[source.path],directory,path=>pasteWorkspaceItem({...source,path},workspace,directory,hostKey,remote))
+        source.busy=true
+        const pending=[...(source.paths??[source.path])]
+        try{
+            await this.runFileAction(workspace,'paste',pending,directory,async path=>{
+                await pasteWorkspaceItem({...source,path},workspace,directory,hostKey,remote)
+                pending.shift()
+                if(!pending.length)clearWorkspaceClipboard(source)
+                else {source.paths=pending;source.path=pending[0]}
+            },this.version,true,source.cut)
+        }finally{source.busy=false}
     }
     showBackgroundContextMenu(event:MouseEvent):void {
         event.preventDefault();event.stopPropagation()
@@ -1573,15 +1583,17 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         }]
         if(workspace){
             if(!node.symlink&&!node.loading)items.push(...this.createMenuItems(workspace,node.directory?node.path:workspacePath(workspace.kind).dirname(node.path)))
-            items.unshift({label:t('复制'),enabled:!node.symlink&&!node.loading,click:()=>{
-                this.copySelected(node)
-            }})
+            if(!copiedWorkspaceItem()){
+                const enabled=!this.fileActionBusy&&selected.every(item=>!item.symlink&&!item.loading)
+                items.unshift({label:t('复制'),enabled,click:()=>this.copySelected(node)},
+                    {label:t('剪切'),enabled,click:()=>this.copySelected(node,true)})
+            }
             items.push({label:t('删除'),enabled:!this.fileActionBusy,click:()=>this.deleteSelected(node)})
             items.push({label:t('重命名'),enabled:selected.length===1&&!this.fileActionBusy,click:()=>this.beginRename(node)})
             const source=copiedWorkspaceItem()
             if(source&&!node.symlink&&!node.loading&&canPasteWorkspaceItem(source,workspace,this.copyHostKey(workspace))){
                 const paths=workspacePath(workspace.kind),directory=node.directory?node.path:paths.dirname(node.path)
-                items.unshift({label:t('粘贴'),click:()=>this.pasteIntoWorkspace(workspace,directory)})
+                items.unshift({label:t('粘贴'),enabled:!this.fileActionBusy&&!source.busy,click:()=>this.pasteIntoWorkspace(workspace,directory)})
             }
         }
         if(workspace?.kind==='local'&&!this.terminalMode)items.unshift({
