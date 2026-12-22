@@ -35,7 +35,7 @@ export const TREE_TEMPLATE = `
   <button *ngIf="selection?.workspace" class="icon-button" (click)="copyDirectory()" [title]="'复制路径' | arwTranslate" [attr.aria-label]="'复制路径' | arwTranslate"><i class="far fa-copy"></i></button>
   <span *ngIf="!selection?.workspace" class="current-directory-path">{{workspaceLabel}}</span>
 </div>
-  <div class="git-setup-form upload-target" *ngIf="uploadDialog as dialog" (keydown.escape)="!uploadBusy && (uploadDialog=undefined)">
+  <div class="git-setup-form upload-target" *ngIf="visibleUploadDialog as dialog" (keydown.escape)="!uploadBusy && (uploadDialog=undefined)">
     <strong>{{ '上传至…' | arwTranslate }}</strong>
     <small [title]="dialog.paths.join(' · ')">{{dialog.paths.join(' · ')}}</small>
     <select [disabled]="uploadBusy || dialog.connecting" [ngModel]="dialog.account" (ngModelChange)="selectUploadAccount($event)" [attr.aria-label]="'远程主机和账号' | arwTranslate">
@@ -44,12 +44,12 @@ export const TREE_TEMPLATE = `
     </select>
     <small *ngIf="dialog.connecting">{{ '正在连接 SSH…' | arwTranslate }}</small>
     <label *ngIf="dialog.account && !dialog.connecting">{{ '目标目录' | arwTranslate }}
-      <input [disabled]="uploadBusy" list="arw-upload-paths" [ngModel]="dialog.directory" (ngModelChange)="suggestUploadDirectory($event)" (keydown.enter)="submitUpload()" (keydown.tab)="dialog.candidates.length && $event.preventDefault(); dialog.candidates.length && suggestUploadDirectory(dialog.candidates[0])">
+      <input #uploadDirectory [disabled]="uploadBusy" list="arw-upload-paths" [ngModel]="dialog.directory" (ngModelChange)="suggestUploadDirectory($event)" (keydown.enter)="submitUpload()" (keydown.tab)="completeUploadDirectory($event,uploadDirectory)">
       <datalist id="arw-upload-paths"><option *ngFor="let path of dialog.candidates" [value]="path"></option></datalist>
     </label>
     <small role="alert" *ngIf="dialog.error">{{dialog.error}}</small>
     <div class="git-setup-actions"><button (click)="uploadBusy ? cancelUpload() : uploadDialog=undefined">{{ '取消' | arwTranslate }}</button>
-      <button type="submit" [disabled]="uploadBusy || dialog.connecting || !dialog.account || !dialog.directory.startsWith('/')" (click)="submitUpload()">{{ '上传' | arwTranslate }}</button></div>
+      <button type="submit" [disabled]="uploadBusy || dialog.connecting || dialog.pendingTabs || !dialog.account || !dialog.directory.startsWith('/')" (click)="submitUpload()">{{ '上传' | arwTranslate }}</button></div>
   </div>
   <nav class="view-tabs" [attr.aria-label]="'工作区视图' | arwTranslate">
     <button [class.selected]="mode==='files'" (click)="setMode('files')"><i class="far fa-folder"></i> {{ '文件' | arwTranslate }}</button>
@@ -91,7 +91,7 @@ export const TREE_TEMPLATE = `
   </div>
   <div class="error" *ngIf="error" role="alert"><i class="fas fa-exclamation-circle"></i><span>{{error}}</span><button type="button" class="icon-button dismiss-error" (click)="dismissError()" [attr.aria-label]="'关闭错误提示' | arwTranslate" [title]="'关闭' | arwTranslate"><i class="fas fa-times"></i></button></div>
   <div class="browser-area" *ngIf="mode==='files'" (dragover)="dragLocalFiles($event)" (dragleave)="leaveLocalFiles($event)" (drop)="dropLocalFiles($event)" [class.upload-drop]="dropTarget==='.'">
-    <div class="upload-status" *ngIf="uploadBusy" role="status"><span>{{ '正在上传：' | arwTranslate }}{{uploadPath}}</span><button (click)="cancelUpload()">{{ '取消' | arwTranslate }}</button></div>
+    <div class="upload-status" *ngIf="uploadBusy && (!uploadDialog || visibleUploadDialog)" role="status"><span>{{ '正在上传：' | arwTranslate }}{{uploadPath}}</span><button (click)="cancelUpload()">{{ '取消' | arwTranslate }}</button></div>
     <div class="section-heading"><span><i class="fas fa-chevron-down"></i> {{ '资源管理器' | arwTranslate }}</span><span class="section-count">{{visibleNodes.length}}</span></div>
     <div *ngIf="watchUnavailable" class="watch-unavailable" role="status" [title]="watchUnavailable"><i class="fas fa-eye-slash"></i> {{ '本地文件监听不可用，请手动刷新' | arwTranslate }}</div>
     <div *ngIf="snapshotUnavailable" class="watch-unavailable" role="status" [title]="snapshotUnavailable"><i class="fas fa-eye-slash"></i> {{ '后台文件检测不可用，请手动刷新' | arwTranslate }}</div>

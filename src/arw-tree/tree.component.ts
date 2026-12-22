@@ -137,11 +137,20 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         return items
     }
     uploadDialog?: {
+        owner?:object
         workspace:Workspace; paths:string[]; accounts:Map<string,{session?:SSHSession;connect?:()=>Promise<SSHSession>}>; account:string; connecting:boolean
         directory:string; candidates:string[]; revision:number; error:string
+        pendingTabs?:number; pendingInput?:HTMLInputElement; loading?:boolean; loaded?:boolean
+    }
+    get visibleUploadDialog() {
+        const dialog=this.uploadDialog
+        if(!dialog||dialog.owner!==this.activeTab||this.selection?.workspace?.kind!=='local'||this.selection.remote||this.terminalMode)return
+        const current=this.browserWorkspace??this.selection.workspace
+        if(current.kind==='local'&&current.root===dialog.workspace.root&&current.executionEnvironment===dialog.workspace.executionEnvironment)return dialog
     }
     private completionTimer?:ReturnType<typeof setTimeout>
     openUpload(workspace:Workspace,nodes:TreeNode[]):void {
+        if(workspace.kind!=='local'||workspace!==(this.browserWorkspace??this.selection?.workspace)||this.selection?.remote||this.terminalMode)return
         const accounts:NonNullable<typeof this.uploadDialog>['accounts']=new Map()
         for(const tab of this.registry.connectedSshTabs??[]){
             const session=tab.sshSession
@@ -151,7 +160,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             accounts.set(key,{session})
         }
         const paths=topLevelItems(workspace,nodes.map(node=>node.path))
-        this.uploadDialog={workspace,paths,accounts,account:'',directory:'/',candidates:[],revision:0,error:'',connecting:false}
+        this.uploadDialog={owner:this.activeTab,workspace,paths,accounts,account:'',directory:'/',candidates:[],revision:0,error:'',connecting:false}
         this.render()
         void this.loadUploadProfiles(accounts).catch(error=>this.notifications.error(t('上传失败'),String(error)))
     }
@@ -167,11 +176,17 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             const key=host+(port&&port!==22?':'+port:'')+' — '+(user||t('登录时询问'))
             if(accounts.has(key))continue
             accounts.set(key,{connect:async()=>{
+                const origin=this.app.activeTab
                 const opened=await profiles.openNewTabForProfile(profile)
                 const tab=(opened as SplitTabComponent|null)?.getFocusedTab?.()??opened
                 if(!tab||!isSshTab(tab))throw new Error(t('无法创建工作区终端'))
                 for(let attempt=0;attempt<300&&this.uploadDialog?.accounts===accounts;attempt++){
-                    if(tab.sshSession?.open)return tab.sshSession
+                    if(tab.sshSession?.open){
+                        // Authentication opens an SSH tab. Return only if the user is still there.
+                        const active=this.app.activeTab
+                        if(origin&&this.app.tabs.includes(origin)&&(active===opened||active===this.app.getParentTab(tab)))this.app.selectTab(origin)
+                        return tab.sshSession
+                    }
                     await new Promise(resolve=>setTimeout(resolve,300))
                 }
                 throw new Error(t('请先连接远程主机'))
@@ -180,7 +195,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         this.render()
     }
     async selectUploadAccount(account:string):Promise<void> {
-        const dialog=this.uploadDialog
+        const dialog=this.visibleUploadDialog
         if(!dialog||dialog.connecting)return
         dialog.account=account;dialog.error=''
         const entry=dialog.accounts.get(account)
@@ -198,22 +213,63 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         const dialog=this.uploadDialog
         if(!dialog)return
         dialog.directory=value;dialog.candidates=[];dialog.error=''
-        const revision=++dialog.revision,session=dialog.accounts.get(dialog.account)?.session
-        if(!session?.open||!value.startsWith('/'))return
-        this.completionTimer=setTimeout(async()=>{
-            const slash=value.lastIndexOf('/'),parent=value.slice(0,slash+1),prefix=value.slice(slash+1)
-            try {
-                const entries=await (await session.openSFTP()).readdir(parent)
-                if(dialog!==this.uploadDialog||revision!==dialog.revision)return
-                dialog.candidates=entries.filter(e=>e.isDirectory&&!e.isSymlink&&e.name!=='.'&&e.name!=='..'&&e.name.startsWith(prefix))
-                    .map(e=>parent+e.name+'/').sort().slice(0,30)
-            } catch { /* A partial path may not exist yet. Validate it on submit. */ }
-            this.render()
-        },160)
+        dialog.pendingTabs=0;dialog.pendingInput=undefined;dialog.loading=false;dialog.loaded=false
+        dialog.revision++
+        if(!value.startsWith('/'))return
+        this.completionTimer=setTimeout(()=>this.loadUploadCandidates(dialog),160)
+    }
+    completeUploadDirectory(event:KeyboardEvent,input:HTMLInputElement):void {
+        const dialog=this.visibleUploadDialog
+        if(!dialog||event.shiftKey||event.isComposing||!input.value.startsWith('/'))return
+        if(input.value!==dialog.directory)this.suggestUploadDirectory(input.value)
+        if(dialog.loaded&&!dialog.candidates.length)return
+        event.preventDefault()
+        if(event.repeat)return
+        clearTimeout(this.completionTimer)
+        dialog.pendingTabs=(dialog.pendingTabs??0)+1
+        dialog.pendingInput=input
+        if(!dialog.loading)void this.loadUploadCandidates(dialog)
+    }
+    private async loadUploadCandidates(dialog:NonNullable<typeof this.uploadDialog>):Promise<void>{
+        if(dialog!==this.visibleUploadDialog)return
+        const session=dialog.accounts.get(dialog.account)?.session
+        if(!session?.open)return
+        const revision=dialog.revision
+        dialog.loading=true
+        try {
+            const sftp=await session.openSFTP()
+            while(dialog===this.visibleUploadDialog&&dialog.revision===revision){
+                const value=dialog.directory
+                if(!dialog.loaded){
+                    const slash=value.lastIndexOf('/'),parent=value.slice(0,slash+1),prefix=value.slice(slash+1)
+                    const entries=await sftp.readdir(parent)
+                    if(dialog!==this.visibleUploadDialog||dialog.revision!==revision)return
+                    dialog.candidates=entries.filter(e=>e.isDirectory&&!e.isSymlink&&e.name!=='.'&&e.name!=='..'&&e.name.startsWith(prefix))
+                        .map(e=>parent+e.name+'/').sort().slice(0,30)
+                    dialog.loaded=true
+                }
+                if(!dialog.pendingTabs||!dialog.candidates.length)break
+                const input=dialog.pendingInput
+                if(!input||input.ownerDocument.activeElement!==input||input.value!==value)break
+                dialog.pendingTabs--
+                dialog.directory=dialog.candidates[0]
+                dialog.candidates=[];dialog.loaded=false
+                input.value=dialog.directory
+                input.setSelectionRange(input.value.length,input.value.length)
+                input.scrollLeft=input.scrollWidth
+                this.render()
+            }
+        } catch { /* A partial path may not exist yet. Validate it on submit. */ }
+        finally {
+            if(dialog.revision===revision){
+                dialog.loading=false;dialog.pendingTabs=0;dialog.pendingInput=undefined
+                this.render()
+            }
+        }
     }
     async submitUpload():Promise<void> {
-        const dialog=this.uploadDialog,remote=dialog?.accounts.get(dialog.account)?.session
-        if(!dialog||!remote||this.uploadBusy)return
+        const dialog=this.visibleUploadDialog,remote=dialog?.accounts.get(dialog.account)?.session
+        if(!dialog||!remote||dialog.pendingTabs||this.uploadBusy)return
         const root=posix.resolve('/',dialog.directory)
         if(!remote.open||!dialog.directory.startsWith('/')){dialog.error=t('请选择远程目录');this.render();return}
         const controller=new AbortController()

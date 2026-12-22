@@ -2919,6 +2919,69 @@ test('split panes share their top-level sidebar state and focus changes do not c
     }
 })
 
+test('upload path queues rapid Tab presses and ignores stale SFTP replies',async()=>{
+    const {BehaviorSubject}=await import('rxjs')
+    const workspace={kind:'local',host:'localhost',root:'/source',list:async()=>[]}
+    const current=new BehaviorSubject({terminal:{},workspace,hint:''})
+    const reads=[]
+    const session={open:true,profile:{options:{host:'server',user:'user'}},async openSFTP(){
+        return {readdir:path=>new Promise(resolve=>reads.push({path,resolve}))}
+    }}
+    const tree=new (load().TreeComponent)({current,connectedSshTabs:[{sshSession:session}]},{},{},{disable:async()=>{}},{},{},{})
+    try{
+        await tree.refresh()
+        tree.openUpload(tree.browserWorkspace,[{path:'a.txt'}])
+        const dialog=tree.uploadDialog
+        await tree.selectUploadAccount([...dialog.accounts.keys()][0])
+        const input={value:'/fi',ownerDocument:{},setSelectionRange(){}}
+        input.ownerDocument.activeElement=input
+        let prevented=0
+        const tab=()=>tree.completeUploadDirectory({preventDefault(){prevented++}},input)
+        for(let i=0;i<6;i++)tab()
+        assert.equal(prevented,6)
+        let expected='/'
+        for(const name of ['first','second','third','fourth','fifth','第六层']){
+            await new Promise(resolve=>setImmediate(resolve))
+            const read=reads.shift()
+            assert.equal(read.path,expected)
+            read.resolve([{name,isDirectory:true}])
+            expected+=name+'/'
+        }
+        await new Promise(resolve=>setImmediate(resolve))
+        assert.equal(input.value,expected)
+        tab()
+        input.value='/other/'
+        tree.suggestUploadDirectory(input.value)
+        reads.shift().resolve([{name:'stale',isDirectory:true}])
+        await new Promise(resolve=>setImmediate(resolve))
+        assert.equal(input.value,'/other/')
+        assert.equal(dialog.directory,input.value)
+    }finally{tree.ngOnDestroy()}
+})
+
+test('upload form stays on its local source tab when switching to SSH or another local tab',async()=>{
+    const {BehaviorSubject}=await import('rxjs')
+    const plugin=load(),current=new BehaviorSubject(null)
+    const workspace={kind:'local',host:'localhost',root:'/local',list:async()=>[]}
+    const source={terminal:{},workspace,hint:''}
+    const tree=new plugin.TreeComponent({current},{},{},{disable:async()=>{}},{},{},{})
+    try{
+        current.next(source)
+        await tree.refresh()
+        tree.openUpload(tree.browserWorkspace,[{path:'private.txt'}])
+        const draft=tree.visibleUploadDialog
+        assert.ok(draft)
+        current.next({...source,terminal:{}})
+        assert.equal(tree.visibleUploadDialog,undefined)
+        current.next({terminal:{},workspace:{...workspace,kind:'remote',host:'example',root:'/remote'},hint:''})
+        assert.equal(tree.visibleUploadDialog,undefined)
+        await tree.submitUpload()
+        current.next(source)
+        assert.equal(tree.visibleUploadDialog,draft)
+        assert.match(plugin.TreeComponent.component.template,/visibleUploadDialog as dialog/)
+    }finally{tree.ngOnDestroy()}
+})
+
 test('each terminal tab restores its complete sidebar state without refreshing cached files or Git',async()=>{
     const {BehaviorSubject}=await import('rxjs')
     const plugin=load(),current=new BehaviorSubject(null),ssh={},left={},right={}
