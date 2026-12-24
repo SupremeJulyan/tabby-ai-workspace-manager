@@ -303,6 +303,14 @@ export class ProjectStore {
         await this.syncCatalog()
         return project
     }
+    /** Save the directory a terminal opened in, so the sidebar always has a workspace to enter. */
+    async ensure (workspace: Workspace, root: string): Promise<ArwProject|undefined> {
+        const existing = this.list(workspace).find(project => project.root === root)
+        if (existing) return existing
+        const project = await this.add(workspace, root)
+        if (project) this.changed.next()
+        return project
+    }
     async setAgent (workspace:Workspace,projectId:string,agentId:string):Promise<void> {
         const projects=this.store.projects
         if(!projects)throw new Error(t('工作区不存在'))

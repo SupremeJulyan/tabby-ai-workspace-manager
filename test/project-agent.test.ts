@@ -20,6 +20,26 @@ test('selected AI is persisted with its workspace project',async t=>{
     assert.equal(new ProjectStore(config as any).list(workspace)[0].agentId,'codex-config')
 })
 
+test('ensure saves a login directory once and reuses the saved workspace',async t=>{
+    const root=await mkdtemp(join(tmpdir(),'arw-project-ensure-'))
+    t.after(()=>rm(root,{recursive:true,force:true}))
+    const config={store:{omw:{}},saves:0,async save(){this.saves++}}
+    const store=new ProjectStore(config as any)
+    const workspace=localWorkspace(root)
+    let changes=0
+    store.changed.subscribe(()=>changes++)
+    const project=await store.ensure(workspace,root)
+    assert.ok(project)
+    assert.equal(project.root,root)
+    assert.equal(store.list(workspace).length,1)
+    assert.equal(changes,1)
+    const again=await store.ensure(workspace,root)
+    assert.equal(again?.id,project.id)
+    assert.equal(store.list(workspace).length,1)
+    assert.equal(config.saves,1)
+    assert.equal(changes,1)
+})
+
 test('sidebar sees forwarding start and cancellation when SSH closes during startup',async t=>{
     const root=await mkdtemp(join(tmpdir(),'arw-start-cancel-'))
     const store=new ProjectStore({store:{omw:{}}} as any,join(root,'workspaces.json'))

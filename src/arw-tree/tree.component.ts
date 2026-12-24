@@ -1051,6 +1051,26 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         this.projects=this.projects.map((project,index)=>({...project,name:names[index]}))
         this.activeProject = this.projects.find(project=>project.root===this.breadcrumb)?.id ?? ''
         this.restoreProjectForwarding()
+        // Only the workspace root is saved automatically; browsing into a subdirectory must not add it.
+        if(!this.relativePath)this.ensureWorkspace(workspace)
+    }
+    private autoWorkspaceRequests=new WeakMap<Workspace,Promise<void>>()
+    /** A terminal that opens in its login directory has no saved workspace yet; save and enter it. */
+    private ensureWorkspace (workspace?: Workspace): void {
+        if(!workspace||!this.projectStore||this.terminalMode)return
+        const context=this.projectContext(workspace)
+        if(this.projectStore.list(context).some(project=>project.root===workspace.root))return
+        if(this.autoWorkspaceRequests.has(workspace))return
+        const tab=this.activeTab,version=this.version
+        const request=this.projectStore.ensure(context,workspace.root).then(project=>{
+            if(!project||tab!==this.activeTab||version!==this.version)return
+            if(this.selection?.workspace!==workspace)return
+            this.loadProjects(workspace)
+            this.activeProject=project.id
+            this.render()
+        }).catch(error=>logOperation('自动添加登录目录工作区',{root:workspace.root,error:String(error)}))
+            .finally(()=>{if(this.autoWorkspaceRequests.get(workspace)===request)this.autoWorkspaceRequests.delete(workspace)})
+        this.autoWorkspaceRequests.set(workspace,request)
     }
     private restoreProjectForwarding():void {
         // Remote forwarding is acquired by AI terminals, not by browsing a workspace.

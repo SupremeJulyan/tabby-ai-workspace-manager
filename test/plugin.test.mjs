@@ -646,6 +646,9 @@ test('workspace tree saves the browsed root and opens files and AI against the s
     try {
         await mkdir(join(root,'src'));await writeFile(join(root,'src/main.ts'),'main')
         await tree.refresh()
+        assert.equal(tree.projects.length,1,'the login directory is saved automatically')
+        assert.equal(tree.projects[0].root,root)
+        assert.equal(tree.activeProject,tree.projects[0].id,'the saved login directory is entered')
         const directory=tree.nodes[0],before=tree.breadcrumb
         tree.showNodeContextMenu(directory,{preventDefault(){},stopPropagation(){}})
         const addDirectory=contextMenu.find(item=>item.label==='添加到工作区')
@@ -659,21 +662,21 @@ test('workspace tree saves the browsed root and opens files and AI against the s
         assert.equal(tree.directoryInput,'typed','saving preserves the directory input')
         tree.directoryDraft='plain-file'
         await tree.addProject()
-        assert.equal(tree.projects.length,2,'a file cannot be added as a workspace')
+        assert.equal(tree.projects.length,3,'a file cannot be added as a workspace')
         assert.ok(tree.error)
         tree.error='';tree.directoryDraft=''
-        await tree.addProject();assert.equal(tree.projects.length,2,'empty input does not save the browsed root')
+        await tree.addProject();assert.equal(tree.projects.length,3,'empty input does not save the browsed root')
         await tree.removeProject(tree.projects.find(project=>project.root===join(root,'typed')))
         tree.directoryDraft=null
         await tree.open(directory);await tree.addProject()
-        assert.equal(tree.projects.length,1)
-        const project=tree.projects[0]
+        assert.equal(tree.projects.length,2)
+        const project=tree.projects.find(entry=>entry.root===join(root,'src'))
         assert.equal(store.connection(project.id),undefined)
         assert.equal(project.root,join(root,'src'))
         await tree.selectProjectAgent(project,'codex')
         assert.equal(project.agentId,'codex')
-        assert.equal(store.list(localWorkspace(root))[0].agentId,'codex')
-        await tree.addProject();assert.equal(tree.projects.length,1)
+        assert.equal(store.list(localWorkspace(root)).find(entry=>entry.id===project.id).agentId,'codex')
+        await tree.addProject();assert.equal(tree.projects.length,2)
         let loadingWorkspace
         const showWorkspace=tree.showWorkspace.bind(tree)
         tree.showWorkspace=(...args)=>(loadingWorkspace=showWorkspace(...args))
@@ -688,9 +691,10 @@ test('workspace tree saves the browsed root and opens files and AI against the s
         assert.equal(launched[0].workspace.root,project.root)
         await tree.refresh();assert.equal(tree.breadcrumb,project.root)
         current.next({terminal:{},workspace:localWorkspace(root),hint:''})
-        await tree.refresh();assert.equal(tree.projects[0].root,project.root)
-        assert.equal(store.list(localWorkspace(join(root,'src'))).length,1)
-        await tree.removeProject(project);assert.equal(tree.projects.length,0);assert.equal(store.connection(project.id),undefined)
+        await tree.refresh();assert.equal(tree.projects.find(entry=>entry.id===project.id).root,project.root)
+        assert.equal(store.list(localWorkspace(join(root,'src'))).length,2,'the login directory and the saved subdirectory')
+        await tree.removeProject(project);assert.equal(tree.projects.length,1);assert.equal(store.connection(project.id),undefined)
+        assert.equal(tree.projects[0].root,root,'the login directory stays saved')
         assert.match(plugin.TreeComponent.component.template,/launchProject\(project,\$event\)/)
         assert.doesNotMatch(plugin.TreeComponent.component.template,/class="agent-panel"/)
     } finally {tree.ngOnDestroy();await rm(root,{recursive:true,force:true})}
@@ -835,9 +839,13 @@ test('saved remote workspaces are isolated by SSH identity and AI uses the saved
         assert.equal(tree.nodes[0].name,'src')
         assert.equal(tree.activeProject,tree.projects[0].id)
         current.next({terminal:{},workspace,remote:{...remote,authUsername:'bob'},hint:''})
-        await tree.refresh();assert.equal(tree.projects.length,0)
+        await tree.refresh()
+        assert.equal(tree.projects.length,1,'the new account login directory is saved automatically')
+        assert.equal(tree.projects[0].root,'/home/alice')
+        assert.notEqual(tree.projects[0].id,store.list({kind:'remote',host:JSON.stringify(['host',22,'alice']),root:'/home/alice'})[0].id,'each SSH account saves its own workspace')
         current.next({terminal:{},workspace:{...workspace,root:'/other'},remote,hint:''})
         await tree.refresh();assert.equal(tree.projects[0].root,'/home/alice')
+        assert.equal(tree.projects[1].root,'/other','a new login directory is saved automatically')
     } finally {tree.ngOnDestroy();await store.ngOnDestroy()}
 })
 
@@ -845,7 +853,7 @@ test('workspace selection is restored per SSH account when accounts share a spli
     const {BehaviorSubject,Subject}=await import('rxjs')
     const plugin=load(),current=new BehaviorSubject(null),split={},terminals=[{},{}]
     const app={activeTab:split,getParentTab:tab=>terminals.includes(tab)?split:undefined}
-    const store={changed:new Subject(),list:()=>[]}
+    const store={changed:new Subject(),list:()=>[],ensure:async()=>undefined}
     const tree=new plugin.TreeComponent({current},app,{info(){}},{disable:async()=>{}},{},{},{},store)
     const selections=['alice','bob'].map((user,index)=>{
         const remote={open:false,authUsername:user,profile:{options:{host:'host',port:22,user}}}
@@ -2027,7 +2035,7 @@ test('terminal mode stays on its workspace root; refresh preserves the selected 
         assert.match(template,/class="project-ai"[^>]* \(click\)="launchProject\(project,\$event\)"/)
         assert.match(template,/stageChange\(change,repository\)/)
         assert.match(template,/commit\(repository\)/)
-    }finally{await store.ngOnDestroy?.();tree.ngOnDestroy();await rm(root,{recursive:true,force:true})}
+    }finally{await store.ngOnDestroy?.();tree.ngOnDestroy();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:50})}
 })
 
 test('sidebar omits the SFTP notice and manual locate controls',()=>{
