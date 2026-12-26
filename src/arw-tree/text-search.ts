@@ -37,7 +37,7 @@ export class TextSearch {
         if(selected&&!selected.includes('\n'))this.query=selected
         this.changed()
         clearTimeout(this.timer)
-        this.timer=setTimeout(()=>{this.input()?.focus();this.input()?.select();this.select(false)},0)
+        this.timer=setTimeout(()=>{this.select(false);const input=this.input();input?.focus();input?.select()},0)
     }
     close():void {this.visible=false;clearTimeout(this.timer);this.target()?.focus()}
     destroy():void {clearTimeout(this.timer)}

@@ -1,7 +1,7 @@
 import { cliWorkspaceFiles } from '../arw-cli/workspace-files'
 import { gitRelayOperation } from '../adapters/git-relay-operation'
 import { activityScope } from '../arw-cli/agent-activity'
-import { isTerminalCommandMode, runTerminalCommand, setTerminalCommandMode, terminalCommandTarget } from '../shared/terminal-command'
+import { isTerminalCommandMode, runTerminalCommand, setTerminalCommandMode, terminalCommandTarget, terminalRoute } from '../shared/terminal-command'
 import type { BaseTerminalTabComponent } from 'tabby-terminal'
 import { t } from '../shared/i18n'
 import type { StartTransfer } from '../adapters/sftp-copy'
@@ -170,7 +170,7 @@ export class ProjectStore {
             run:(command,signal,options)=>{
                 if(terminal&&(!source||terminalCommandTarget(source)?.id!==project.id))throw new Error('Terminal mode stopped')
                 return source&&isTerminalCommandMode(source)
-                    ?runTerminalCommand(source as BaseTerminalTabComponent<any>,terminal?null:workspace.root,command,signal,options?.maxBytes)
+                    ?runTerminalCommand(source as BaseTerminalTabComponent<any>,null,command,signal,options?.maxBytes)
                     :workspace.run(command,signal,options)
             },
             validateCommand:workspace.validateCommand?.bind(workspace),
@@ -202,6 +202,7 @@ export class ProjectStore {
                 entry.unregister=await registerActiveWorkspace(this.catalogFile??workspaceCatalogPath(),{
                     workspaceId:project.id,workspaceRoot:workspace.root,name:project.name,host:workspace.host,
                     port:profileOptions?.port??22,user:remote?.authUsername??profileOptions?.user,
+                    ...(terminal&&!remote&&source?{terminalRoute:terminalRoute(source)}:{}),
                     status:'forwarded',configPath,
                 })
                 if(!transient)await this.syncCatalog()

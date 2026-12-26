@@ -1,3 +1,4 @@
+import { isMissingRemotePath } from '../shared/file-conflict'
 import { textFileLimit } from '../shared/text-file-limit'
 import { checkFileReadSize, fileReadLimit } from '../shared/file-size-policy'
 import { filePaneReleaseDelayMs, type PaneLayout } from '../shared/pane-layout'
@@ -83,7 +84,7 @@ export class ArwPreviewComponent extends BaseTabComponent implements AfterViewIn
     @ViewChild('findInput') findInput?:ElementRef<HTMLInputElement>
     readonly search=new TextSearch(()=>this.text,()=>{},()=>this.textPreview?.nativeElement,
         ()=>this.findInput?.nativeElement,()=>false,()=>{this.source=true},()=>this.edit(true))
-    @HostListener('keydown',['$event']) searchKey(event:KeyboardEvent):void {if(this.isText&&!this.loading&&!this.error)this.search.key(event)}
+    @HostListener('keydown',['$event']) searchKey(event:KeyboardEvent):void {if(this.isText&&!this.loading&&!this.error){this.search.key(event);if(event.defaultPrevented)this.render()}}
     constructor(injector:Injector){super(injector);this.platform=injector.get(PlatformService);this.app=injector.get(AppService);this.tabs=injector.get(TabsService);this.notifications=injector.get(NotificationsService);this.detector=injector.get(ChangeDetectorRef)}
     get kind(){return previewKind(this.filePath)}
     get isText(){return this.kind==='markdown'||this.kind==='csv'}
@@ -221,6 +222,12 @@ export class ArwPreviewComponent extends BaseTabComponent implements AfterViewIn
                 }
             }
         }catch(error){
+            if(version===this.version&&!this.closed&&this.workspace.kind==='remote'&&isMissingRemotePath(error)){
+                this.notifications.info(t('远端文件路径不存在'),path)
+                if(this.app.tabs.includes(this))await this.app.closeTab(this,false)
+                else this.destroy()
+                return
+            }
             logFileRecovery('preview-load-error',{filePath:path,cancelled:this.controller.signal.aborted,error:String(error)})
             if(version===this.version&&!this.closed)this.error=this.controller.signal.aborted?t('预览读取已取消或 SSH 已断开'):error instanceof Error?error.message:String(error)
         }

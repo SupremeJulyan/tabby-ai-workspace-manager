@@ -58,6 +58,10 @@ async function main(): Promise<void> {
   const binding=framedConfig===undefined?readWorkspaceBinding(process.cwd()):undefined;
   const terminalId=process.env.ARW_SESSION_WORKSPACE_ID;
   if(framedConfig===undefined&&!binding&&!values.id&&terminalId?.startsWith('terminal:')&&(verb==='exec'||verb==='output'))values.id=terminalId;
+  if(framedConfig===undefined&&!binding&&!values.id&&process.env.ARW_TERMINAL_ROUTE&&process.env.ARW_WORKSPACE_KIND==='local'&&(verb==='exec'||verb==='output')){
+    const catalog=await readWorkspaceCatalog();
+    values.id=catalog.workspaces.find(entry=>entry.workspaceId.startsWith('terminal:')&&entry.terminalRoute===process.env.ARW_TERMINAL_ROUTE)?.workspaceId;
+  }
   const boundWorkspace=verb!=='workspaces'&&!values.id&&Boolean(binding);
   if(boundWorkspace)values.id=binding!.workspaceId;
   if (verb !== 'workspaces' && framedConfig===undefined && !values.id) throw new Error('--id is required: the current directory has no .awm/workspace.json binding; select a workspace from arw workspaces');
@@ -133,7 +137,7 @@ async function main(): Promise<void> {
   const catalog=await readWorkspaceCatalog(binding?.catalogPath);
   if(verb==='workspaces'){
     const workspaces=catalog.workspaces.filter(entry=>entry.status==='forwarded'&&entry.configPath)
-      .map(({status:_status,configPath:_configPath,...entry})=>entry);
+      .map(({status:_status,configPath:_configPath,terminalRoute:_route,...entry})=>entry);
     console.log(JSON.stringify({workspaces}));return;
   }
   let workspace=catalog.workspaces.find(entry=>entry.workspaceId===values.id);

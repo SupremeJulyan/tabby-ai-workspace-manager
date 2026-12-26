@@ -1,10 +1,9 @@
-import { cp, mkdtemp, rm, lstat, rename } from 'node:fs/promises'
+import { cp, lstat, rename } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { relayRemoteItem } from './remote-relay'
 import { checkedLocalPath, deleteWorkspaceItem, fileActionPath } from './workspace-file-actions'
-import { localWorkspace } from './workspace'
+import type { StartTransfer } from '../adapters/sftp-copy'
 import { shellQuote } from '../shared/shell-quote'
 import { workspacePath } from '../shared/workspace-path'
 import type { Workspace } from './workspace'
@@ -78,17 +77,18 @@ async function checkPath(workspace:Workspace,path:string):Promise<void>{
     else await new RemotePathGuard(workspace.root,(command,signal)=>workspace.run(command,signal)).resolve(path,true)
 }
 
-export async function pasteWorkspaceItem(source:CopySource,target:Workspace,directory:string,hostKey:string,targetRemote?:SSHSession,signal?:AbortSignal):Promise<void> {
+export async function pasteWorkspaceItem(source:CopySource,target:Workspace,directory:string,hostKey:string,targetRemote?:SSHSession,signal?:AbortSignal,progress?:StartTransfer):Promise<void> {
     signal?.throwIfAborted()
     if(!canPasteWorkspaceItem(source,target,hostKey))throw new Error('Copy requires source and destination on the same host and account')
     fileActionPath(source.workspace,source.path)
     const paths=workspacePath(target.kind),destination=fileActionPath(target,await copyDestination(source,target,directory))
     const sameHost=source.workspace.kind===target.kind&&source.hostKey===hostKey
     if(sameHost&&destination.startsWith(source.path+paths.sep))throw new Error('Cannot paste into the source directory')
-    if(source.cut){
+    const relay=source.workspace.kind==='remote'&&target.kind==='remote'&&(!sameHost||source.workspace.root!==target.root)
+    if(source.cut||relay){
         await checkPath(source.workspace,source.path)
         await checkPath(target,destination)
-        if(sameHost&&target.kind==='remote'){
+        if(!relay&&sameHost&&target.kind==='remote'){
             const from=shellQuote(source.path),to=shellQuote(destination)
             const result=await target.run(`mv -n -T -- ${from} ${to} && test ! -e ${from} && test ! -L ${from}`)
             if(result.exitCode!==0)throw new Error(result.stderr||'Move failed')
@@ -101,7 +101,10 @@ export async function pasteWorkspaceItem(source:CopySource,target:Workspace,dire
             catch(error){if((error as NodeJS.ErrnoException).code!=='EXDEV')throw error}
         }
     }
-    await copyTo(source,target,destination,hostKey,targetRemote,signal)
+    if(relay){
+        if(!source.remote?.open||!targetRemote?.open)throw new Error('Source or destination SSH session is disconnected')
+        await relayRemoteItem(source.workspace,source.remote,source.path,target,targetRemote,destination,signal,progress)
+    }else await copyTo(source,target,destination,targetRemote,signal,progress)
     if(source.cut){
         const copied=await fingerprint(target,destination)
         if(await fingerprint(source.workspace,source.path)!==copied)throw new Error('Copy verification failed; original retained')
@@ -110,17 +113,7 @@ export async function pasteWorkspaceItem(source:CopySource,target:Workspace,dire
     }
 }
 
-async function copyTo(source:CopySource,target:Workspace,destination:string,hostKey:string,targetRemote?:SSHSession,signal?:AbortSignal):Promise<void>{
-    if(source.workspace.kind==='remote'&&target.kind==='remote'&&source.hostKey!==hostKey){
-        if(!targetRemote?.open)throw new Error('Destination SSH session is disconnected')
-        const root=await mkdtemp(join(tmpdir(),'arw-relay-'))
-        try{
-            const local=localWorkspace(root),path=join(root,'item')
-            await copyTo(source,local,path,'local',undefined,signal)
-            await copyTo({workspace:local,path,hostKey:'local'},target,destination,hostKey,targetRemote,signal)
-        }finally{await rm(root,{recursive:true,force:true})}
-        return
-    }
+async function copyTo(source:CopySource,target:Workspace,destination:string,targetRemote?:SSHSession,signal?:AbortSignal,progress?:StartTransfer):Promise<void>{
     if(source.workspace.kind!==target.kind){
         const uploading=target.kind==='remote', remote=uploading?targetRemote:source.remote
         const remoteWorkspace=uploading?target:source.workspace
@@ -132,7 +125,7 @@ async function copyTo(source:CopySource,target:Workspace,destination:string,host
         remote.ref()
         try{
             const guard=new RemotePathGuard(remoteWorkspace.root,(command,signal)=>remoteWorkspace.run(command,signal))
-            const copy=sftpCopy(()=>remote.openSFTP(),guard)
+            const copy=sftpCopy(()=>remote.openSFTP(),guard,progress)
             const invoke=async(name:string,args:Record<string,unknown>):Promise<Record<string,unknown>>=>{
                 if(name==='remote_list'){
                     const entries=await remoteWorkspace.list(String(args.path),controller.signal)

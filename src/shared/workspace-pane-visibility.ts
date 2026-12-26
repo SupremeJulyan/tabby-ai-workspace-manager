@@ -1,4 +1,4 @@
-import { isAiPane, isFilePane, paneMatchesWorkspace, paneWorkspace, type WorkspacePaneIdentity } from './pane-kind'
+import { isAiPane, isFilePane, paneMatchesWorkspace, samePaneWorkspace, paneWorkspace, type WorkspacePaneIdentity } from './pane-kind'
 
 const aiWorkspaces=new WeakMap<object,WorkspacePaneIdentity>()
 const fileWorkspaces=new WeakMap<object,WorkspacePaneIdentity>()
@@ -28,10 +28,13 @@ export function selectedWorkspaceTerminal(split:object):object|undefined {
     return selectedTerminals.get(split)
 }
 
-export function selectPaneWorkspace(split:object,workspace:WorkspacePaneIdentity):void {
-    setWorkspaceAiPanesSuppressed(split,false)
+export function selectPaneWorkspace(split:object,workspace:WorkspacePaneIdentity):boolean {
+    const changed=setWorkspaceAiPanesSuppressed(split,false)||
+        !samePaneWorkspace(aiWorkspaces.get(split),workspace)||
+        !samePaneWorkspace(fileWorkspaces.get(split),workspace)
     aiWorkspaces.set(split,workspace)
     fileWorkspaces.set(split,workspace)
+    return changed
 }
 
 // Opening a pane changes only its own group. Explicit workspace switches select both.

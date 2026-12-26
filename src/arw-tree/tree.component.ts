@@ -17,7 +17,7 @@ import { AppService, ConfigService, NotificationsService, PlatformService, Profi
 import { BaseTerminalTabComponent } from 'tabby-terminal'
 import { Subscription } from 'rxjs'
 import { resolve, posix, relative, isAbsolute, sep } from 'node:path'
-import { WorkspaceFile, Workspace } from './workspace'
+import { WorkspaceFile, Workspace, localWorkspace } from './workspace'
 import { RemoteGit, GitChange, isGitConflict, parseGitStatus } from './git/remote-git'
 import { readBackgroundGit } from './git/background-git'
 import { workspaceGit } from './git/workspace-git'
@@ -29,7 +29,6 @@ import { ForwardingService } from '../arw-cli/forwarding.service'
 import { GitTasksService } from '../services/git-tasks.service'
 import { AiLauncherService } from '../arw-ai-cli/launcher.service'
 import { remoteWorkspace } from '../adapters/remote-workspace'
-import { uploadSftpItems } from '../adapters/sftp-upload'
 import { localFilePaths, uploadLocalItems } from './local-upload'
 import { downloadSftpItem } from '../adapters/sftp-download'
 import { isSshTab, SSHTabComponent, SSHSession } from '../adapters/ssh-compat'
@@ -39,7 +38,7 @@ import { ArwEditorComponent } from './editor.component'
 import { refreshOpenedWorkspaceFiles } from '../services/opened-files.service'
 import { workspaceNames } from '../shared/workspace-name'
 import { activateWorkspacePanes } from '../shared/activate-workspace-panes'
-import { setWorkspaceAiPanesSuppressed, workspaceTerminalId } from '../shared/workspace-pane-visibility'
+import { selectPaneWorkspace, setWorkspaceAiPanesSuppressed, workspaceTerminalId } from '../shared/workspace-pane-visibility'
 import { tileWorkspacePanes } from '../arw-ai-cli/tiling'
 import { wslDirectoryArguments } from '../shared/wsl-launch-directory'
 import { fileWorkspaceToken } from './file-recovery'
@@ -109,6 +108,17 @@ interface TreeNode extends WorkspaceFile { depth: number; expanded?: boolean; lo
 export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     readonly fileSelection=new FileSelection()
     fileActionBusy=false
+    fileProgress=''
+    private transferProgress:import('../adapters/sftp-copy').StartTransfer=(direction,name,size)=>{
+        let bytes=0
+        const advance=(count:number)=>{
+            bytes+=count
+            this.fileProgress=(direction==='read'?t('下载'):t('上传'))+' '+name+' · '+(size?Math.floor(bytes*100/size)+'%':bytes+' B')
+            this.render()
+        }
+        advance(0)
+        return {advance,finish:()=>{},isCancelled:()=>false}
+    }
     renamingPath:string|null=null
     renameValue=''
     creatingItem?:{workspace:Workspace;directory:string;isDirectory:boolean;version:number}
@@ -290,7 +300,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             this.uploadController=undefined;this.uploadBusy=false;this.uploadPath='';this.render()
         }
     }
-    private draggedItems?:{workspace:Workspace;paths:string[]}
+    private draggedItems?:{workspace:Workspace;paths:string[];hostKey:string;remote?:SSHSession}
     private fileScrollPositions=new WeakMap<object,Map<string,number>>()
     private fileScrollRestoring=false
     private fileScrollKey():string|undefined {
@@ -365,11 +375,16 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             }
             if(version!==this.version||this.browserWorkspace!==workspace&&this.selection?.workspace!==workspace)return
             started=true;this.error=''
-            for(const path of paths){await operation(path);completed++}
+            for(const path of paths){
+                this.fileProgress=label+' '+(completed+1)+'/'+paths.length+' · '+path
+                this.render()
+                await operation(path)
+                completed++
+            }
             this.notifications.info(t`${label}完成：${completed} 项`)
         }catch(error){this.notifications.error(t`${label}失败`,t`已完成 ${completed}/${paths.length} 项：${String(error)}`)}
         finally{
-            this.fileActionBusy=false
+            this.fileActionBusy=false;this.fileProgress=''
             if(started&&version===this.version){this.fileSelection.clear();await this.refreshFiles({preserveError:true})}
             this.render()
         }
@@ -378,17 +393,26 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         const workspace=this.browserWorkspace??this.selection?.workspace
         if(!workspace||!event.dataTransfer||this.fileActionBusy||this.renamingPath){event.preventDefault();return}
         const items=this.selectedItems(node)
-        this.draggedItems={workspace,paths:topLevelItems(workspace,items.map(item=>item.path))}
+        this.draggedItems={workspace,hostKey:this.copyHostKey(workspace),remote:this.selection?.remote,paths:topLevelItems(workspace,items.map(item=>item.path))}
         event.dataTransfer.setData('application/x-arw-tree-items','move')
         event.dataTransfer.effectAllowed='move';this.render()
     }
     endFileDrag():void {this.draggedItems=undefined;this.dropTarget=null;this.render()}
+    private targetDirectory(workspace:Workspace,node?:TreeNode):string {
+        if(!node)return this.relativePath||'.'
+        return node.directory&&!node.symlink?node.path:workspacePath(workspace.kind).dirname(node.path)
+    }
     async fileTreeKey(event:KeyboardEvent):Promise<void> {
         if((event.target as HTMLElement)?.tagName==='INPUT'||this.fileActionBusy)return
         const modifier=event.ctrlKey||event.metaKey
         if(modifier&&event.key.toLowerCase()==='c'){event.preventDefault();this.copySelected()}
         else if(modifier&&event.key.toLowerCase()==='x'){event.preventDefault();this.copySelected(undefined,true)}
-        else if(modifier&&event.key.toLowerCase()==='v'){event.preventDefault();const workspace=this.browserWorkspace??this.selection?.workspace;if(workspace)await this.pasteIntoWorkspace(workspace,this.relativePath||'.')}
+        else if(modifier&&event.key.toLowerCase()==='v'){
+            event.preventDefault()
+            const workspace=this.browserWorkspace??this.selection?.workspace
+            const node=this.visibleNodes.find(item=>item.path===this.fileSelection.current)
+            if(workspace)await this.pasteIntoWorkspace(workspace,this.targetDirectory(workspace,node))
+        }
         else if(event.key==='Delete'){event.preventDefault();await this.deleteSelected()}
         else if(event.key==='F2'){event.preventDefault();const items=this.selectedItems();if(items.length===1)this.beginRename(items[0])}
         else if(event.key==='Escape'){clearWorkspaceClipboard();this.fileSelection.clear();this.cancelRename()}
@@ -405,7 +429,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     dragLocalFiles (event: DragEvent, node?: TreeNode): void {
         if(event.dataTransfer?.types.includes('application/x-arw-tree-items')){
             event.preventDefault();event.stopPropagation()
-            const allowed=!!this.draggedItems&&!this.fileActionBusy&&(!node||node.directory&&!node.symlink)
+            const allowed=!!this.draggedItems&&!this.fileActionBusy&&!node?.loading
             event.dataTransfer.dropEffect=allowed?'move':'none'
             this.dropTarget=allowed?(node?.path??'.'):null
             return
@@ -413,7 +437,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         if (!event.dataTransfer?.types.includes('Files')) return
         event.preventDefault(); event.stopPropagation()
         event.dataTransfer.dropEffect = this.canUpload ? 'copy' : 'none'
-        this.dropTarget = this.canUpload ? (node?.directory && !node.symlink ? node.path : '.') : null
+        this.dropTarget = this.canUpload ? (node?.path??'.') : null
     }
     leaveLocalFiles (event: DragEvent): void {
         if (event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
@@ -425,36 +449,47 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         if(event.dataTransfer?.types.includes('application/x-arw-tree-items')){
             const drag=this.draggedItems,workspace=this.browserWorkspace??this.selection?.workspace
             this.draggedItems=undefined
-            if(!drag||drag.workspace!==workspace||!workspace||node&&(!node.directory||node.symlink))return
-            const paths=workspacePath(workspace.kind),directory=node?.path??(this.relativePath||'.')
-            await this.runFileAction(workspace,'move',drag.paths,directory,path=>moveWorkspaceItem(workspace,path,paths.resolve(workspace.root,directory,paths.basename(path))))
+            if(!drag||!workspace||node?.loading)return
+            const paths=workspacePath(workspace.kind),directory=this.targetDirectory(workspace,node)
+            const remote=this.selection?.remote,hostKey=this.copyHostKey(workspace)
+            await this.runFileAction(workspace,'move',drag.paths,directory,path=>drag.workspace===workspace
+                ?moveWorkspaceItem(workspace,path,paths.resolve(workspace.root,directory,paths.basename(path)))
+                :pasteWorkspaceItem({...drag,path,cut:true},workspace,directory,hostKey,remote,undefined,this.transferProgress))
             return
         }
         if (!this.canUpload || !event.dataTransfer) return
         const workspace = this.browserWorkspace ?? this.selection?.workspace
         if (!workspace) return
-        const target = node?.directory && !node.symlink ? node.path : this.relativePath || '.'
+        const target=this.targetDirectory(workspace,node)
         await this.uploadItems(workspace,target,event)
     }
     private async uploadItems(workspace:Workspace,target:string,input:DragEvent):Promise<void>{
         if(!this.canUpload || workspace!==(this.browserWorkspace??this.selection?.workspace))return
         const remote=this.selection?.remote
         const tab = this.activeTab, version = this.version
+        // Chromium only exposes the drag data during the drop event.
+        const sources=localFilePaths(input.dataTransfer!.files)
+        if(!sources.length)return
+        const destination=workspacePath(workspace.kind).resolve(workspace.root,target)
+        const confirmation=await this.platform.showMessageBox({type:'warning',message:t('上传'),
+            detail:sources.join('\n')+'\n'+t('目标：')+destination,buttons:[t('取消'),t('上传')],defaultId:0,cancelId:0})
+        if(confirmation.response!==1||!this.canUpload||tab!==this.activeTab||version!==this.version)return
         const controller = new AbortController()
         this.uploadController = controller; this.uploadBusy = true; this.error = ''; this.render()
         try {
             const progress=(name:string)=>{this.uploadPath=name;this.render()}
             if(workspace.kind==='local'){
-                const sources=localFilePaths(input.dataTransfer!.files)
-                if(sources.length)await uploadLocalItems(workspace.root,target,sources,controller.signal,progress)
+                await uploadLocalItems(workspace.root,target,sources,controller.signal,progress)
             }else if(remote){
-                const items=await this.platform.startUploadFromDragEvent(input,true)
-                await uploadSftpItems(remote,workspace,[items],target,controller.signal,progress)
+                for(const path of sources){
+                    await pasteWorkspaceItem({workspace:localWorkspace(workspacePath('local').dirname(path)),path,hostKey:'local'},
+                        workspace,target,this.copyHostKey(workspace),remote,controller.signal,this.transferProgress)
+                }
             }
         } catch (error) {
             if (!controller.signal.aborted) this.notifications.error(t('上传失败'), String(error))
         } finally {
-            this.uploadBusy = false; this.uploadPath = ''; this.uploadController = undefined
+            this.uploadBusy = false; this.uploadPath = ''; this.fileProgress=''; this.uploadController = undefined
             if (tab === this.activeTab && version === this.version) await this.refreshFiles({preserveError: true})
             this.render()
         }
@@ -731,6 +766,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     private gitVersion=0
     private gitAbort?:AbortController
     private gitScan?:Promise<void>
+    private backgroundScan=false
     private gitScanCache=new Map<string,GitScanCache>()
     private readonly automaticGitScans=new Set<string>()
     private gitNeedsScan=false
@@ -849,7 +885,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     private restoreTabState(key:object,selection:WorkspaceSelection):void{
         this.workspaceSwitchNotice=''
-        this.fileSelection.clear();this.renamingPath=null;this.draggedItems=undefined
+        this.fileSelection.clear();this.renamingPath=null
         this.treeAbort?.abort()
         const state=this.tabStates.get(key)?.get(this.workspaceStateKey(selection))
         if(!state){
@@ -952,7 +988,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             if(this.selection?.workspace&&!next?.workspace
                 &&next?.terminal===this.selection.terminal
                 &&(next?.hint===t('正在连接 SSH…')||next?.hint===t('等待来源终端重新连接 SSH…')||next?.hint?.startsWith(t`等待连接远程工作区：`))){return}
-            this.syncWorkspaceAiVisibility(Boolean(next?.workspace))
+            if(!next?.workspace)this.syncWorkspaceAiVisibility(false)
             if(tabChanged||!next?.workspace)this.saveActiveState()
             if((tabChanged||!next?.workspace)&&this.selection?.workspace)this.stopForwarding()
             if (!next?.workspace) {
@@ -961,6 +997,13 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
                 return
             }
             const sameRemote=this.selection?.remote===next.remote
+            const changedOwner=this.source!==(next.sourceTerminal??next.terminal)
+            if(!tabChanged&&sameRemote&&this.browserWorkspace&&this.selection?.workspace&&changedOwner&&next.workspace.root!==this.selection.workspace.root&&!this.switchingWorkspace){
+                this.saveActiveState()
+                this.selection=next
+                void this.showWorkspace(next.workspace)
+                return
+            }
             if(!tabChanged&&this.browserWorkspace&&this.selection?.workspace&&sameRemote){
                 const workspaceChanged=this.selection.workspace!==next.workspace
                 if(this.selection.terminal!==next.terminal||this.selection.pathSource==='restored')this.selection=next
@@ -1051,6 +1094,12 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         this.projects=this.projects.map((project,index)=>({...project,name:names[index]}))
         this.activeProject = this.projects.find(project=>project.root===this.breadcrumb)?.id ?? ''
         this.restoreProjectForwarding()
+        const split=this.activeTab as SplitTabComponent|undefined
+        const selected=this.browserWorkspace??workspace
+        const identity=selected&&fileWorkspaceToken(selected)
+        if(split?.getAllTabs&&identity&&(this.activeProject||this.terminalMode)){
+            if(selectPaneWorkspace(split,identity))tileWorkspacePanes(this.app,split,true)
+        }else this.syncWorkspaceAiVisibility(Boolean(this.activeProject||this.terminalMode))
         // Only the workspace root is saved automatically; browsing into a subdirectory must not add it.
         if(!this.relativePath)this.ensureWorkspace(workspace)
     }
@@ -1061,10 +1110,9 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         const context=this.projectContext(workspace)
         if(this.projectStore.list(context).some(project=>project.root===workspace.root))return
         if(this.autoWorkspaceRequests.has(workspace))return
-        const tab=this.activeTab,version=this.version
+        const tab=this.activeTab
         const request=this.projectStore.ensure(context,workspace.root).then(project=>{
-            if(!project||tab!==this.activeTab||version!==this.version)return
-            if(this.selection?.workspace!==workspace)return
+            if(!project||tab!==this.activeTab||this.selection?.workspace!==workspace||this.breadcrumb!==project.root)return
             this.loadProjects(workspace)
             this.activeProject=project.id
             this.render()
@@ -1137,7 +1185,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     private projectSelectionRequest=0
     async selectProject (project: ArwProject): Promise<void> {
         if(this.switchingWorkspace)return
-        const workspace=this.savedWorkspace(project)
+        let workspace=this.savedWorkspace(project)
         if(!workspace)return
         ++this.projectSelectionRequest
         this.switchingWorkspace=true
@@ -1150,6 +1198,10 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             this.mode='files'
             if(terminal){
                 const remote=isSshTab(terminal)?(terminal.sshSession?.open?terminal.sshSession:undefined):this.selection?.remote
+                if(remote&&workspace.kind==='remote'){
+                    const backend=remoteWorkspace(remote,project.root)
+                    workspace={...backend,sourceWorkspace:backend,id:project.id}
+                }
                 this.registry.bindWorkspaceTerminal?.(terminal,terminal,workspace,remote)
             }
             if(split&&terminal)this.registry.selectWorkspaceTerminal?.(split,terminal)
@@ -1158,7 +1210,13 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             else if(split)tileWorkspacePanes(this.app,split,true,terminal)
             // Focusing a pane can synchronously restore the previous tab snapshot.
             this.activeProject=project.id
-            if(this.browserWorkspace?.id!==workspace.id)void this.showWorkspace(workspace)
+            if(this.browserWorkspace?.id!==workspace.id||this.relativePath||this.browserWorkspace?.root!==workspace.root)void this.showWorkspace(workspace)
+            if(typeof window!=='undefined'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+                for(const element of Array.from(document.querySelectorAll('.arw-tree-host .browser-area, .arw-tree-layout .content-tab-active'))){
+                    element.animate?.([{opacity:0.55,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],
+                        {duration:180,easing:'ease-out'})
+                }
+            }
         }catch(error){
             const message=redactSensitiveText(error instanceof Error?error.message:String(error))
             logOperation('打开工作区专属终端',{workspace:project.id,error:message})
@@ -1173,8 +1231,21 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         const source=this.source
         if(!source?.profile||!this.profiles)return
         const split=this.app.getParentTab(source)
-        const existing=split?.getAllTabs().find(pane=>workspaceTerminalId(pane)===project.id)
-        if(existing)return existing as BaseTerminalTabComponent<any>
+        const panes=split?.getAllTabs()??[]
+        const existing=panes.find(pane=>workspaceTerminalId(pane)===project.id)??panes.find(pane=>{
+            if(workspaceTerminalId(pane))return false
+            const binding=this.registry?.get?.(pane as BaseTerminalTabComponent<any>)
+            return binding?.workspace?.root===workspace.root&&binding.workspace.kind===workspace.kind&&
+                binding.workspace.identityKey===workspace.identityKey&&!binding.terminal.profile?.options?.env?.ARW_WORKSPACE_ROOT
+        })
+        if(existing){
+            if(isSshTab(existing)&&(!existing.session?.open||!existing.sshSession?.open)){
+                existing.profile=restoredWorkspaceProfile({...existing.profile,options:{...existing.profile.options,arwWorkspace:{root:workspace.root,mode:'files'}}})
+                await existing.reconnect()
+                if(!existing.session?.open||!existing.sshSession?.open)throw new Error(t('SSH 会话已断开'))
+            }
+            return existing as BaseTerminalTabComponent<any>
+        }
 
         const options={...source.profile.options,arwProjectWorkspaceId:project.id}
         if(source.profile.type==='ssh'){
@@ -1577,7 +1648,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     private async showWorkspace (workspace?: Workspace,background=false): Promise<void> {
         this.fileScrollRestoring=true
-        this.fileSelection.clear();this.renamingPath=null;this.draggedItems=undefined
+        this.fileSelection.clear();this.renamingPath=null
         this.treeAbort?.abort()
         this.rememberWorkspaceFilter()
         this.rememberWorkspaceTree()
@@ -1632,7 +1703,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         const pending=[...(source.paths??[source.path])]
         try{
             await this.runFileAction(workspace,'paste',pending,directory,async path=>{
-                await pasteWorkspaceItem({...source,path},workspace,directory,hostKey,remote)
+                await pasteWorkspaceItem({...source,path},workspace,directory,hostKey,remote,undefined,this.transferProgress)
                 pending.shift()
                 if(!pending.length)clearWorkspaceClipboard(source)
                 else {source.paths=pending;source.path=pending[0]}
@@ -1651,7 +1722,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         }
         const items=[]
         if(!node?.symlink&&!node?.loading&&canPasteWorkspaceItem(source,workspace,this.copyHostKey(workspace))){
-            const directory=node?(node.directory?node.path:workspacePath(workspace.kind).dirname(node.path)):(this.relativePath||'.')
+            const directory=this.targetDirectory(workspace,node)
             items.push({label:t('粘贴'),enabled:!this.fileActionBusy&&!source.busy,click:()=>this.pasteIntoWorkspace(workspace,directory)})
         }
         items.push({label:t('取消粘贴'),enabled:!source.busy,click:()=>{
@@ -1720,19 +1791,23 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         if(node.directory){if(event.detail<2)await this.toggle(node)}
         else await this.open(node)
     }
+    private fileOpenRequest=0
+    trackFile(_index:number,node:TreeNode):string{return node.path}
     async open (node: TreeNode): Promise<void> {
         const workspace = this.browserWorkspace ?? this.selection?.workspace
         if (!workspace || (node.loading && !node.directory)) return
         if(node.symlink){this.error=t('符号链接不支持在文件浏览器中打开：')+node.path;this.render();return}
         if (!node.directory) {
+            // Size checks can finish in the opposite order to successive clicks.
+            const request=++this.fileOpenRequest
             if(workspace.fileSize){
                 const tab=this.activeTab
                 try {checkFileReadSize(workspace.kind,await workspace.fileSize(node.path,AbortSignal.timeout(15000)))}
                 catch(error){
-                    if(tab===this.activeTab){this.error=redactSensitiveText(String(error));this.render()}
+                    if(request===this.fileOpenRequest&&tab===this.activeTab){this.error=redactSensitiveText(String(error));this.render()}
                     return
                 }
-                if(tab!==this.activeTab||workspace!==(this.browserWorkspace??this.selection?.workspace))return
+                if(request!==this.fileOpenRequest||tab!==this.activeTab||workspace!==(this.browserWorkspace??this.selection?.workspace))return
             }
             this.rememberBrowsing()
             const kind=previewKind(node.path)
@@ -1960,7 +2035,17 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         }
     }
     gitStatus (background=false):Promise<void>{
-        if(this.gitLoading)return this.gitScan??Promise.resolve()
+        if(this.gitLoading){
+            // A scan started on workspace entry may predate the user's changes.
+            // Queue one fresh manual scan, sharing it across concurrent callers.
+            if(!background&&this.backgroundScan&&this.gitScan){
+                this.backgroundScan=false
+                const version=this.gitVersion
+                this.gitScan=this.gitScan.then(()=>{if(version===this.gitVersion)return this.gitStatus()})
+            }
+            return this.gitScan??Promise.resolve()
+        }
+        this.backgroundScan=background
         const scan=this.scanGit(background)
         this.gitScan=scan
         return scan

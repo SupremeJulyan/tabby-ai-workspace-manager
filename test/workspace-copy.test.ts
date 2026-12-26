@@ -23,11 +23,11 @@ test('copy between local workspaces handles files and directories without overwr
     }finally{await rm(root,{recursive:true,force:true})}
 })
 
-test('remote copy uses quoted host command and rejects different host identity',async()=>{
+test('same-workspace remote copy uses quoted host command and rejects different host identity',async()=>{
     const commands:string[]=[]
     const target:any={kind:'remote',root:'/target',host:'server',async run(command:string){commands.push(command);return {exitCode:0,stdout:'',stderr:''}}}
-    const source:any={kind:'remote',root:'/source',host:'server'}
-    await pasteWorkspaceItem({workspace:source,path:"/source/it's file",hostKey:'server:alice'},target,'nested','server:alice')
+    const source=target
+    await pasteWorkspaceItem({workspace:source,path:"/target/it's file",hostKey:'server:alice'},target,'nested','server:alice')
     assert.match(commands[0],/cp -a -n -T/)
     assert.match(commands[0],/target\/nested/)
     await assert.rejects(pasteWorkspaceItem({workspace:source,path:'/source/file',hostKey:'server:bob'},target,'.','server:alice'),/same host/)
@@ -62,6 +62,16 @@ test('paste between local, WSL and SSH workspaces verifies cuts, including an SS
                 assert.deepEqual(await readFile(join(path,'a.bin')),bytes)
             }
         }
+    }
+    // Distinct roots on one account also go through the relay, including the disk threshold.
+    for(const size of [2097151,2097152]){
+        const payload=Buffer.alloc(size,0xee),path=join(first.root,String(size))
+        await writeFile(path,payload)
+        const progress:string[]=[]
+        await pasteWorkspaceItem({workspace:first,path,hostKey:'same',remote:session},second,'.','same',session,undefined,
+            direction=>{progress.push(direction);return {advance(){},finish(){},isCancelled:()=>false}})
+        assert.deepEqual(progress,['read','write'])
+        assert.deepEqual(await readFile(join(second.root,String(size))),payload)
     }
     const path=join(local.root,'keep')
     await writeFile(path,'original')

@@ -6,6 +6,14 @@ import { terminalDirectoryCommand } from './terminal-directory-command'
 
 const modes=new WeakMap<object,{id:string;controller:AbortController;shell:RemoteShell}>()
 const running=new WeakSet<object>()
+// Existing local AI processes cannot pick up a changed environment. Keep a
+// per-shell route, advertised only while its terminal endpoint is enabled.
+const routes=new WeakMap<object,string>()
+export function terminalRoute(tab:object):string{
+    let route=routes.get(tab)
+    if(!route){route=randomUUID();routes.set(tab,route)}
+    return route
+}
 export function setTerminalCommandMode(tab:object,enabled:boolean,shell:RemoteShell='bash'):void {
     modes.get(tab)?.controller.abort(new Error('Terminal mode stopped'))
     if(enabled)modes.set(tab,{id:`terminal:${randomUUID()}`,controller:new AbortController(),shell})

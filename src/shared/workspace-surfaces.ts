@@ -33,4 +33,23 @@ body:not([data-liquid-glass-theme]) app-root .arw-tree-layout split-tab > split-
     left: var(--arw-pane-radius);
     right: var(--arw-pane-radius);
 }
+body:not([data-liquid-glass-theme]) app-root .tabs > tab-header {
+    border-radius: 12px !important;
+    background-color: color-mix(in srgb,currentColor 5%,var(--body-bg,#23262d)) !important;
+    overflow: hidden;
+}
+body:not([data-liquid-glass-theme]) app-root .tabs > tab-header:is(.active,:hover) {
+    background-color: var(--body-bg,#23262d) !important;
+    outline: 1px solid color-mix(in srgb,currentColor 20%,transparent);
+    outline-offset: -1px;
+}
+.arw-tree-layout :is(.project-row,.file-row,.host-row,.git-change,.activity-entry,.upload-status,
+    .git-setup-form,.error,.workspace-switch-notice,.directory-bar,.current-directory,
+    .text-search,.arw-ai-header,button,input,select,textarea,.cm-selectionBackground,
+    .cm-activeLine,.cm-matchingBracket,.cm-selectionMatch,.cm-searchMatch) {
+    border-radius: 6px;
+}
+.arw-tree-layout :is(arw-editor,arw-preview) {
+    border-radius: var(--arw-pane-radius,12px);
+}
 `

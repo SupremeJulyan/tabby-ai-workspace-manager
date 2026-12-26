@@ -124,3 +124,23 @@ test('snapshot diff reads current files and guarded restore protects later edits
   await run(remoteSnapshotRestoreCommand(root, deleted))
   assert.equal(await readFile(file, 'utf8'), 'before\n')
 })
+
+test('maintenance expires week-old snapshots in both stores and leaves unrelated files alone', {skip:process.platform!=='linux'},async t=>{
+  const {snapshotMaintenanceCommand}=await import('../src/arw-cli/remote-snapshot')
+  const home=await mkdtemp(join(tmpdir(),'arw-retention-'))
+  t.after(()=>rm(home,{recursive:true,force:true}))
+  const root=join(home,'work')
+  await mkdir(root)
+  const run=(command:string)=>execute('sh',['-c',command],{env:{...process.env,HOME:home}})
+  for(const name of ['.arw_snapshot','.arw-snapshots']){
+    const fresh=await saveRemoteSnapshot(run,root,'remote_write',[join(root,'fresh')])
+    const old=await saveRemoteSnapshot(command=>run(command.replace(/"createdAt":"[^"]*"/,'"createdAt":"2001-01-01T00:00:00.000Z"').replace(/\nprune\n/,'\n:\n')),root,'remote_write',[join(root,'old')])
+    if(name!=='.arw-snapshots')await rename(join(home,'.arw-snapshots'),join(home,name))
+    await writeFile(join(home,name,'notes'),'keep')
+    const repo=join(home,name,createHash('sha256').update(root).digest('hex')+'.git')
+    assert.equal((await run(snapshotMaintenanceCommand())).stdout.trim(),old)
+    const refs=(await execute('git',['--git-dir',repo,'for-each-ref','--format=%(refname)'])).stdout
+    assert.equal(refs.trim(),'refs/arw/snapshots/'+fresh)
+    assert.equal(await readFile(join(home,name,'notes'),'utf8'),'keep')
+  }
+})

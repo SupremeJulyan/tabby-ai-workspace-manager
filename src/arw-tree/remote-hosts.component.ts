@@ -225,6 +225,7 @@ export class ArwRemoteHostsComponent implements OnInit, OnDestroy {
                     if (!target) continue
                     this.app.selectTab(top)
                     if (target !== top) {
+                        this.registry.selectWorkspaceTerminal(split,target as any)
                         split.focus(target)
                     }
                     return

@@ -2449,6 +2449,12 @@ test('explorer multiselect confirms batch copy, move, rename and permanent delet
         assert.match(dialogs.at(-1).detail,/a.txt[\s\S]*b.txt[\s\S]*target/)
         response=1;await menu.find(item=>item.label==='粘贴').click()
         assert.equal(await fs.readFile(join(root,'target/b.txt'),'utf8'),'b')
+        await tree.clickNode(node('a.txt'),{ctrlKey:true})
+        await tree.fileTreeKey({key:'c',ctrlKey:true,...event})
+        await tree.clickNode(node('target'),{detail:1})
+        await tree.fileTreeKey({key:'v',ctrlKey:true,...event})
+        assert.equal(await fs.readFile(join(root,'target/a copy.txt'),'utf8'),'a')
+        await tree.toggle(node('target'))
         await tree.clickNode(node('a.txt'),{ctrlKey:true});await tree.clickNode(node('b.txt'),{ctrlKey:true})
         const transfer={types:['application/x-arw-tree-items'],setData(){}}
         tree.startFileDrag(node('a.txt'),{dataTransfer:transfer,preventDefault(){}})
@@ -3968,6 +3974,7 @@ test('explicit file reconnect authenticates a closed terminal and preserves unsa
         statError=Object.assign(new Error('No such file or directory'),{code:2})
         await editor.reconnectFile()
         assert.equal(closed,1,'a missing file closes the split pane directly')
+        statError=Object.assign(new Error('Status(Status { status_code: NoSuchFile, error_message: "No such file" })'),{code:'GenericFailure'})
         app.tabs.push(editor);app.closeTab=async(tab,check)=>{assert.equal(tab,editor);assert.equal(check,false);closed++}
         await editor.reconnectFile()
         assert.equal(closed,2,'a missing top-level file also closes directly')

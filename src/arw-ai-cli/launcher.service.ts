@@ -9,7 +9,7 @@ import { tileWorkspacePanes } from './tiling'
 import { cliWorkspaceFiles } from '../arw-cli/workspace-files'
 import { gitRelayOperation } from '../adapters/git-relay-operation'
 import { activityScope } from '../arw-cli/agent-activity'
-import { isTerminalCommandMode, runTerminalCommand } from '../shared/terminal-command'
+import { isTerminalCommandMode, runTerminalCommand, terminalRoute } from '../shared/terminal-command'
 import { randomUUID } from 'node:crypto'
 import { t } from '../shared/i18n'
 import { currentCliPath } from './cli-path'
@@ -176,6 +176,11 @@ export class AiLauncherService {
                 env.ARW_WORKSPACE_PORT=String(remote?.profile.options.port??22)
                 env.ARW_WORKSPACE_USER=remote?.authUsername??remote?.profile.options.user??''
             }
+            if(workspace.kind==='local'&&!terminalMode&&source){
+                env.ARW_TERMINAL_ROUTE=terminalRoute(source)
+                const configPath=this.platform?.getConfigPath?.()
+                if(configPath)env.TABBY_CONFIG_DIRECTORY=dirname(configPath)
+            }
             if(workspace.kind==='remote'||terminalMode){
                 const configPath=this.platform.getConfigPath()
                 if(!configPath)throw new Error(t('无法定位 Tabby 的本地配置目录'))
@@ -197,7 +202,7 @@ export class AiLauncherService {
                         readRange:workspace.readByteRange?((path,offset,length,signal)=>workspace.readByteRange!(path,offset,length,signal)):undefined,
                         read: async (path,signal) => ({ path, ...await cliFiles.read(path,signal) }),
                         write: async (path, content, _signal, expectedHash) => ({ path, ...await cliFiles.write(path, content, expectedHash, _signal) }),
-                        run: (value, signal, options) => isTerminalCommandMode(source)?runTerminalCommand(source,workspace.root,value,signal,options?.maxBytes):workspace.run(value, signal, options),
+                        run: (value, signal, options) => isTerminalCommandMode(source)?runTerminalCommand(source,null,value,signal,options?.maxBytes):workspace.run(value, signal, options),
                         validateCommand: workspace.validateCommand?.bind(workspace),
                     }, this.auditFile)
                     await server.start()

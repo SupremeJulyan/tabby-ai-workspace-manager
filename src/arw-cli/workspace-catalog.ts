@@ -14,6 +14,7 @@ export interface SavedWorkspace {
     user?: string
     status: 'saved'|'forwarded'
     configPath?: string
+    terminalRoute?:string
 }
 
 export function workspaceCatalogPath (): string {

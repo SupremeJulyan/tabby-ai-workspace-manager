@@ -16,6 +16,7 @@ export interface EditorDocument extends CompletionDocument {
     largeTextFile:boolean
     onEdit(text:string):void
     onCaret(line:number,column:number,count:number):void
+    openSearch(replace:boolean):void
     openLineJump():void
     save():Promise<void>
 }
@@ -97,6 +98,8 @@ export class CodeEditor {
                 bracketMatching(),foldGutter(),indentOnInput(),highlightSelectionMatches(),highlightSpecialChars(),
                 rectangularSelection(),crosshairCursor()],
             Prec.highest(keymap.of([
+                {key:'Mod-f',run:()=>{model.openSearch(false);return true}},
+                {key:'Mod-h',run:()=>{model.openSearch(true);return true}},
                 {key:'Mod-s',run:()=>{void model.save();return true}},
                 {key:'Mod-g',run:()=>{model.openLineJump();return true}},
                 {key:'Mod-d',run:selectNextOccurrence},

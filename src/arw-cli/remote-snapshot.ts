@@ -169,34 +169,71 @@ finally:
         shutil.rmtree(stage)
 `;
 
-const pruneScript = String.raw`
-import fcntl, json, os, subprocess, sys
+export const pruneScript = String.raw`
+import json, os, re, subprocess, sys, time
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
-repo, current = sys.argv[1:]
 prefix = 'refs/arw/snapshots/'
-git = ['git', '--git-dir', repo]
+cutoff = time.time() - 7 * 86400
 os.environ['GIT_ALLOW_PROTOCOL'] = ''
-with (Path(repo) / 'arw-retention.lock').open('ab') as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    snapshots = []
-    for ref in subprocess.check_output(git + ['for-each-ref', '--format=%(refname)', prefix]).decode().splitlines():
-        manifest = json.loads(subprocess.check_output(git + ['cat-file', 'blob', ref + ':manifest.json']))
-        snapshots.append((manifest['createdAt'], ref, manifest))
-    counts = Counter()
-    expired = []
-    for _, ref, manifest in sorted(snapshots, key=lambda item: (item[0], item[1] == prefix + current, item[1]), reverse=True):
-        paths = set(manifest['paths'])
-        if any(counts[path] >= 3 for path in paths):
-            expired.append((ref, manifest.get('gitReference')))
-        counts.update(paths)
-    for ref, reference in expired:
-        subprocess.run(git + ['update-ref', '-d', ref], check=True)
-        print(ref[len(prefix):], flush=True)
-        if reference:
-            subprocess.run(['git', '--git-dir', reference['gitDir'], 'update-ref', '-d', ref, reference['oid']], check=False)
+git_command = ['git', '-c', 'core.hooksPath=/dev/null', '--git-dir']
+
+def prune(repo, current):
+    git = git_command + [str(repo)]
+    with (repo / 'arw-retention.lock').open('ab') as lock:
+        if os.name == 'posix':
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        snapshots = []
+        for ref in subprocess.check_output(git + ['for-each-ref', '--format=%(refname)', prefix]).decode().splitlines():
+            if not re.fullmatch(r'[a-f0-9-]{36}', ref[len(prefix):]):
+                continue
+            try:
+                manifest = json.loads(subprocess.check_output(git + ['cat-file', 'blob', ref + ':manifest.json']))
+                if manifest.get('snapshotId') != ref[len(prefix):] or manifest.get('version') != 1:
+                    continue
+                created = datetime.fromisoformat(manifest['createdAt'].replace('Z', '+00:00')).timestamp()
+                snapshots.append((created, ref, manifest))
+            except (KeyError, TypeError, ValueError, subprocess.CalledProcessError):
+                continue
+        counts = Counter()
+        expired = []
+        for created, ref, manifest in sorted(snapshots, key=lambda item: (item[0], item[1] == prefix + current, item[1]), reverse=True):
+            paths = set(manifest['paths'])
+            if created < cutoff or any(counts[path] >= 3 for path in paths):
+                expired.append((ref, manifest.get('gitReference')))
+            counts.update(paths)
+        for ref, reference in expired:
+            subprocess.run(git + ['update-ref', '-d', ref], check=True)
+            print(ref[len(prefix):], flush=True)
+            if reference:
+                subprocess.run(git_command + [reference['gitDir'], 'update-ref', '-d', ref, reference['oid']], check=False)
+        # Never prune new objects that a concurrent writer has yet to publish.
+        if expired or (not current and snapshots):
+            subprocess.run(git + ['prune', '--expire=1.hour.ago'], check=False)
+
+if len(sys.argv) > 1:
+    prune(Path(sys.argv[1]), sys.argv[2])
+else:
+    for folder in ('.arw-snapshots', '.arw_snapshot'):
+        base = Path.home() / folder
+        if base.is_symlink() or not base.is_dir():
+            continue
+        for repo in base.iterdir():
+            if (not re.fullmatch(r'[a-f0-9]{64}\.git', repo.name) or repo.is_symlink()
+                    or not (repo / 'HEAD').is_file() or (repo / 'arw-retention.lock').is_symlink()):
+                continue
+            try:
+                prune(repo, '')
+            except (OSError, ValueError, subprocess.CalledProcessError):
+                continue
 `;
+
+export function snapshotMaintenanceCommand(): string {
+  return 'if [ -d "$HOME/.arw-snapshots" ] || [ -d "$HOME/.arw_snapshot" ]; then python3 -c ' + shellQuote(pruneScript) + '; fi';
+}
 
 export function remoteSnapshotRestoreCommand(root: string, before: string, expected=''): string {
   if (!/^[0-9a-f-]{36}$/.test(before)) {

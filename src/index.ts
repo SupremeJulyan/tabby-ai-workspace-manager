@@ -1,9 +1,10 @@
+import { scheduleSnapshotCleanup } from './services/snapshot-retention'
 import { WorkspaceRecoveryProvider } from './providers/workspace-recovery.provider'
 import { logOperation } from './services/operation-log'
 import { setArwLocale } from './shared/i18n'
 import { ArwTranslatePipe } from './shared/translate.pipe'
 import { t } from './shared/i18n'
-import { NgModule } from '@angular/core'
+import { NgModule, NgZone } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { SettingsTabProvider } from 'tabby-settings'
@@ -56,10 +57,13 @@ import { FileRecoveryProvider } from './providers/file-recovery.provider'
     ],
 })
 export default class ArwModule {
+    private stopCleanup?:()=>void
     private detachCliUninstall?:()=>void
     private localeSubscription?:{unsubscribe():void}
-    ngOnDestroy():void {this.localeSubscription?.unsubscribe();this.detachCliUninstall?.()}
-    constructor (notifications: NotificationsService, sidebar:SidebarService, locale:LocaleService, platform?:PlatformService) {
+    ngOnDestroy():void {this.stopCleanup?.();this.localeSubscription?.unsubscribe();this.detachCliUninstall?.()}
+    constructor (notifications: NotificationsService, sidebar:SidebarService, locale:LocaleService, platform?:PlatformService, zone?:NgZone) {
+        // Tabby waits for Angular stability before attaching terminal frontends.
+        this.stopCleanup=zone?.runOutsideAngular(()=>scheduleSnapshotCleanup())
         const cliSource=join(__dirname,'arw.cjs')
         if(platform)this.detachCliUninstall=attachCliUninstall(platform,cliSource)
         const configPath=platform?.getConfigPath?.()

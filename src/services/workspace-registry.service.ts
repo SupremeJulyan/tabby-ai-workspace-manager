@@ -1,3 +1,4 @@
+import { scheduleSnapshotCleanup } from './snapshot-retention'
 import { terminalLocalWorkspace } from '../adapters/wsl-workspace'
 import { isWslTerminal, resolveTerminalWorkspacePath, wslHomeDirectory } from '../shared/wsl-directory'
 import { workspaceRecoveryState } from '../shared/workspace-recovery'
@@ -235,7 +236,7 @@ export class WorkspaceRegistry {
                     if(!root||root==='~')root=await wslHomeDirectory(terminal)
                     else if(root.startsWith('/'))root=await resolveTerminalWorkspacePath(terminal,root)
                 }else if(!root)root=remote?await this.remoteHomeDirectory(remote):homedir()
-                else if(root==='~')root=homedir()
+                else if(root==='~')root=remote?await this.remoteHomeDirectory(remote):homedir()
                 if (version !== entry.version || this.entries.get(terminal) !== entry || entry.pinned) return
                 if(!root){
                     entry.selection={terminal,remote,hint:t('请选择一个已配置工作路径的工作区')}
@@ -250,6 +251,7 @@ export class WorkspaceRegistry {
                     }
                     return
                 }
+                if(remote?.open&&remote.willDestroy$)this.zone.runOutsideAngular?.(()=>scheduleSnapshotCleanup(remote))
                 entry.root=root;entry.session=session
                 entry.selection={terminal,remote,pathSource,hint,workspace:remote?remoteWorkspace(remote,root):terminalLocalWorkspace(root,terminal)}
                 if(this.current.value?.terminal===terminal||terminal.hasFocus)this.emit(entry.selection)

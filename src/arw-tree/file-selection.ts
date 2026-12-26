@@ -1,8 +1,9 @@
 /** Paths survive directory refreshes; range selection follows the visible tree order. */
 export class FileSelection {
     readonly paths=new Set<string>()
+    current?:string
     private anchor?:string
-    clear():void {this.paths.clear();this.anchor=undefined}
+    clear():void {this.paths.clear();this.anchor=undefined;this.current=undefined}
     select(path:string,visible:string[],toggle=false,range=false):void {
         const start=this.anchor?visible.indexOf(this.anchor):-1,end=visible.indexOf(path)
         if(range&&start>=0&&end>=0){
@@ -14,5 +15,6 @@ export class FileSelection {
             else this.paths.add(path)
             this.anchor=path
         }
+        this.current=this.paths.has(path)?path:undefined
     }
 }

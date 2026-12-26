@@ -20,6 +20,10 @@ export function paneWorkspace(tab:unknown):WorkspacePaneIdentity|undefined {
 
 export function paneMatchesWorkspace(tab:unknown,workspace:WorkspacePaneIdentity):boolean {
     const identity=paneWorkspace(tab)
+    return samePaneWorkspace(identity,workspace)
+}
+
+export function samePaneWorkspace(identity:WorkspacePaneIdentity|undefined,workspace:WorkspacePaneIdentity):boolean {
     if(!identity)return false
     const root=normalizedRoot(workspace.root,workspace.kind),candidate=normalizedRoot(identity.root,identity.kind)
     const sameHost=workspace.kind==='local'||Boolean(workspace.host&&identity.host&&workspace.host===identity.host)

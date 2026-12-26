@@ -19,7 +19,7 @@ import { fileWorkspaceToken, resolveFileWorkspace } from './file-recovery'
 import { TextSearch, type FindState } from './text-search'
 import { logFileRecovery } from '../services/file-recovery-log'
 import { addFileCloseButton } from '../arw-ai-cli/close-button'
-import { isFileConflict, isFileMissing } from '../shared/file-conflict'
+import { isFileConflict, isFileMissing, isMissingRemotePath } from '../shared/file-conflict'
 import { previewKind, renderMarkdown, markdownImages, relativePreviewAsset, imageMime, parseCsv, detectDelimiter, type CsvPreview } from './preview/model'
 
 class ReadRestarted extends Error {}
@@ -239,8 +239,10 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         if(this.isDiff)return
         if(event.defaultPrevented)return
         this.search.key(event)
+        if(event.defaultPrevented)this.render()
     }
-    openLineJump():void{this.lineJumpVisible=true;setTimeout(()=>this.lineJumpInputElement?.nativeElement.focus(),0)}
+    openSearch(replace:boolean):void{this.search.open(replace);this.render()}
+    openLineJump():void{this.lineJumpVisible=true;this.render();setTimeout(()=>this.lineJumpInputElement?.nativeElement.focus(),0)}
     async jumpToLine():Promise<void>{
         const target=Math.max(1,Math.floor(Number(this.lineJumpInput)||1));this.lineJumpVisible=false
         if(this.loading||this.saving)return
@@ -390,6 +392,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
                 if(this.search.visible)this.search.changed()
             }
         }catch(error){
+            if(this.canReconnect&&isMissingRemotePath(error))return await this.closeMissingFile()
             if(!this.recoveryController.signal.aborted){this.error=String(error);this.readonly=true}
         }finally{this.loading=false;this.render()}
         if(this.restoreRenderedView&&!this.error&&this.retainFileContent)void this.toggleMarkdown()
@@ -428,6 +431,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
             this.original = this.content
         } catch (error) {
             if(error instanceof ReadRestarted){this.original=this.content;return}
+            if(this.canReconnect&&isMissingRemotePath(error))return await this.closeMissingFile()
             logFileRecovery('editor-load-error',{filePath:this.filePath,cancelled:this.recoveryController.signal.aborted,error:String(error)})
             this.error = String(error); this.readonly = true
         }
@@ -465,6 +469,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
             if(this.markdownPreview){this.clearRenderedPreview();await this.toggleMarkdown()}
         } catch(error) {
             if(current()&&workspace.kind==='remote')await new Promise(resolve=>setTimeout(resolve,150))
+            if(current()&&workspace.kind==='remote'&&!this.dirty&&!this.saving&&isMissingRemotePath(error))return await this.closeMissingFile()
             if(current())this.error=String(error)
         }finally{this.render()}
     }
@@ -488,10 +493,6 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
             if(!session)throw new Error(t('请先重新连接原 SSH 终端，再重试打开文件'))
             const replacement=remoteWorkspace(session,token.root)
             const target=posix.resolve(token.root,this.filePath)
-            const missing=(error:unknown)=>{
-                const value=error as {code?:unknown;message?:string}|null
-                return value?.code==='ENOENT'||value?.code===2||/no such file or directory/i.test(value?.message??String(error))
-            }
             try{
                 const sftp=await optionalSftp(session)
                 if(sftp)await sftp.stat(target)
@@ -500,7 +501,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
                     if(result.exitCode!==0)throw new Error(result.stderr||t('无法读取远端文件的修改时间或大小'))
                 }
             }catch(error){
-                if(!missing(error))throw error
+                if(!isMissingRemotePath(error))throw error
                 await this.closeMissingFile()
                 return
             }
@@ -517,6 +518,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
             this.error=''
         }catch(error){
             if(version===this.sshReadVersion&&!this.recoveryController.signal.aborted){
+                if(isMissingRemotePath(error))return await this.closeMissingFile()
                 await new Promise(resolve=>setTimeout(resolve,150))
                 if(version===this.sshReadVersion&&!this.recoveryController.signal.aborted)this.error=String(error)
             }

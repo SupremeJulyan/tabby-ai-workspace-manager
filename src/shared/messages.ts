@@ -110,6 +110,7 @@ export const englishMessages: Record<string,string> = {
     "请先连接远程主机": "Connect to a remote host first",
     "上传完成": "Upload complete",
     "上传": "Upload",
+    "下载": "Download",
     "上传文件": "Upload files",
     "上传文件夹": "Upload folder",
     "下载文件": "Download files",
