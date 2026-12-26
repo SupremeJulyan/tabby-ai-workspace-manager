@@ -1,7 +1,7 @@
 import { remoteFileLimit } from '../arw-tree/remote-file-limit'
 import { paneProportions, panePercentage } from '../shared/pane-proportions'
 import { paneLayout, type PaneLayout } from '../shared/pane-layout'
-import { Component, Injectable } from '@angular/core'
+import { ChangeDetectorRef, Component, Injectable } from '@angular/core'
 import { ConfigService, ProfilesService } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 import { aiProxyEnvironment } from './proxy'
@@ -96,7 +96,8 @@ export class ArwSettingsComponent {
     saving = false
     saved = false
     error = ''
-    constructor (private config: ConfigService, private profiles:ProfilesService) {
+    private destroyed=false
+    constructor (private config: ConfigService, private profiles:ProfilesService, private detector?:ChangeDetectorRef) {
         this.smallScreen=config.store.omw?.smallScreen===true
         this.proportions=paneProportions(config.store.omw?.paneProportions)
         this.remoteFileLimit=remoteFileLimit(config.store.omw?.remoteFileLimit)
@@ -104,7 +105,12 @@ export class ArwSettingsComponent {
         this.aiLayout=paneLayout(config.store.omw?.aiLayout)
         const savedShell=config.store.omw?.aiShell??config.store.omw?.agent?.shell
         this.shellId=typeof savedShell?.id==='string'?savedShell.id:''
-        this.shellsReady=this.loadShells(savedShell)
+        this.shellsReady=this.loadShells(savedShell).then(()=>this.render())
+    }
+    ngOnDestroy():void {this.destroyed=true}
+    private render():void {
+        // Profile loading and configuration writes may finish outside Angular's zone.
+        if(!this.destroyed)this.detector?.detectChanges()
     }
     private async loadShells(saved:unknown):Promise<void>{
         try{
@@ -156,7 +162,7 @@ export class ArwSettingsComponent {
             await this.config.save()
             this.saved=true
         } catch (error) { this.error=String(error) }
-        finally { this.saving=false }
+        finally { this.saving=false;this.render() }
     }
 }
 

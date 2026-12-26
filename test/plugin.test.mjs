@@ -212,12 +212,20 @@ test('AI settings save one shared shell and migrate the legacy AI shell selectio
         {id:'local:default',name:'Bash',type:'local',options:{command:'/bin/bash',args:['--login'],env:{},shellType:'unix'}},
         {id:'local:fish',name:'Fish',type:'local',options:{command:'/usr/bin/fish',args:['-l'],env:{PATH:'/usr/bin'},shellType:'unix'}},
     ]}
-    const settings=new plugin.SettingsComponent(config,profiles)
+    const rendered=[]
+    const settings=new plugin.SettingsComponent(config,profiles,{detectChanges(){
+        rendered.push([settings.saving,settings.saved,settings.error])
+    }})
     await settings.shellsReady
     assert.equal(settings.shellId,'local:fish')
     settings.shellId='local:default'
     await settings.save()
     assert.equal(settings.error,'')
+    assert.deepEqual(rendered.at(-1),[false,true,''])
+    settings.agents[0].proxyUrl='invalid'
+    await settings.save()
+    assert.ok(settings.error)
+    assert.deepEqual(rendered.at(-1),[false,false,settings.error])
     assert.equal(config.store.omw.aiShell.id,'local:default')
     assert.equal(config.store.omw.aiShell.command,'/bin/bash')
     assert.equal(config.store.omw.agents.length,2)
@@ -1963,6 +1971,7 @@ test('diff editor parses templates, renders structured escaped text and navigate
     const template=plugin.EditorComponent.component.template
     const diffSection=template.slice(template.indexOf('<ng-container *ngIf="isDiff'),template.indexOf('<div *ngIf="markdownPreview'))
     assert.doesNotMatch(diffSection,/innerHTML/)
+    assert.match(diffSection,/class="hunk-position">\{\{activeHunk\b[^}]*\}\} \/ \{\{diff.hunks.length\}\}/)
     await editor.toggleMarkdown();assert.equal(editor.markdownPreview,false,'Diff content never enters the Markdown renderer')
     assert.match(plugin.EditorComponent.component.template,/diffMode='split'/)
     assert.match(plugin.EditorComponent.component.template,/diffMode='unified'/)
@@ -2365,7 +2374,7 @@ test('remote sidebar right-click downloads files and folders through native Tabb
             return folderTransfer
         }}
     const remote={open:true,willDestroy$:new Subject(),ref(){references++},unref(){references--},profile:{options:{host:'fixture'}},async openSFTP(){return {
-        async stat(path){const info=await fs.stat(path);return {name:path.split('/').pop(),fullPath:path,isDirectory:info.isDirectory(),mode:info.mode,size:info.size,modified:info.mtime}},
+        async stat(path){const info=await fs.stat(path);return {name:path.split('/').pop(),fullPath:path,isDirectory:info.isDirectory(),mode:0,size:info.size,modified:info.mtime}},
         async readdir(path){return Promise.all((await fs.readdir(path,{withFileTypes:true})).map(async entry=>{const info=await fs.stat(join(path,entry.name));return {name:entry.name,fullPath:join(path,entry.name),isDirectory:entry.isDirectory(),isSymlink:entry.isSymbolicLink(),mode:info.mode,size:info.size}}))},
         async download(path,transfer){assert.equal(references,1);downloads.push(path);if(downloadFailure)throw Error('fixture download failed');if(disconnectDuringDownload)remote.willDestroy$.next();const content=await fs.readFile(path);for(let offset=0;offset<content.length;offset+=262144)await transfer.write(content.subarray(offset,offset+262144));transfer.close()},
     }}}
@@ -2383,6 +2392,7 @@ test('remote sidebar right-click downloads files and folders through native Tabb
         menu.find(item=>item.label==='复制路径').click();assert.equal(clipboard,join(directory,'c.bin'),'copy path resolves remote relative entries against their workspace root')
         await menu[0].click()
         assert.deepEqual(saved.get('c.bin'),binary);assert.equal(dialogs[0].name,'c.bin');assert.equal(dialogs[0].size,binary.length)
+        assert.equal(dialogs[0].mode,0o600,'missing SFTP permissions must not produce an unreadable local file')
         chooseSave=false;await menu[0].click();assert.equal(downloads.length,1);chooseSave=true
         await tree.up()
         const before=tree.nodes,breadcrumb=tree.breadcrumb
@@ -4311,6 +4321,9 @@ test('CodeMirror highlights live code, searches and preserves edits across previ
         assert.equal(host.querySelector('script'),null)
         view.dispatch({changes:{from:0,to:5,insert:'let'}})
         assert.equal(editor.content,'let message = "<script>"')
+        editor.codeHost={nativeElement:host}
+        assert.equal(editor.code,code,'refreshing the same host must preserve editor focus and undo history')
+        assert.match(plugin.EditorComponent.component.template,/\(keydown\.enter\)="\$event\.preventDefault\(\); [^"]*jumpToLine\(\)"/)
         await editor.toggleContentMode()
         editor.ngAfterViewChecked()
         assert.equal(view.state.readOnly,true)

@@ -277,8 +277,11 @@ export class ArwPreviewComponent extends BaseTabComponent implements AfterViewIn
         let page:Awaited<ReturnType<PdfDocument['getPage']>>|undefined
         try{
             page=await pdf.getPage(this.pdfPage);if(this.closed||version!==this.version)return
-            const ratio=Math.min(window.devicePixelRatio||1,2),base=page.getViewport({scale:1}),desired=this.fit?Math.max(200,host.clientWidth-32)/base.width:this.zoom
+            const ratio=Math.min(window.devicePixelRatio||1,2),base=page.getViewport({scale:1})
+            // Leave room for the padding and shadow on all four sides.
+            const desired=this.fit?Math.min(Math.max(1,host.clientWidth-32)/base.width,Math.max(1,host.clientHeight-32)/base.height):this.zoom
             const scale=Math.min(desired,4096/ratio/base.width,8192/ratio/base.height,Math.sqrt(16*1024*1024/ratio/ratio/base.width/base.height))
+            if(this.fit)this.zoom=scale
             const viewport=page.getViewport({scale}),canvas=document.createElement('canvas')
             canvas.width=Math.ceil(viewport.width*ratio);canvas.height=Math.ceil(viewport.height*ratio);canvas.style.width=`${viewport.width}px`;canvas.style.height=`${viewport.height}px`
             host.replaceChildren(canvas)

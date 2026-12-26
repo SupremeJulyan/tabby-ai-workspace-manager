@@ -71,7 +71,9 @@ export async function downloadSftpItem (
             controller.signal.throwIfAborted()
         }
         if (!item.isDirectory) {
-            const transfer = await track(await platform.startDownload(posix.basename(path), item.mode, item.size))
+            // Tabby may report 0 when SFTP stat omits permissions. Electron would create an unreadable file.
+            const mode = (item.mode & 0o777) || 0o600
+            const transfer = await track(await platform.startDownload(posix.basename(path), mode, item.size))
             if (transfer) await guarded.download(path, transfer as FileDownload)
             return
         }

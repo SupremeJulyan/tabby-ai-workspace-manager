@@ -1064,12 +1064,15 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     setMode (mode:'files'|'git'|'activity'):void{
         if(mode==='activity'&&!this.isRemote)return
         const enteringGit=mode==='git'&&this.mode!=='git'
+        const returningToFiles=mode==='files'&&this.mode!=='files'
         if(mode!==this.mode)this.autoFetchRequest++
         this.mode=mode
         if(this.selection?.workspace)this.rememberBrowsing()
         if(enteringGit)this.autoFetch=this.fetchOnGitEntry(this.autoFetchRequest)
         this.render()
         if(mode==='files')this.restoreFileScroll()
+        // Git and activity can change files while the directory view is hidden.
+        if(returningToFiles)void this.refreshFiles({background:true})
     }
     private async fetchOnGitEntry(request:number):Promise<void>{
         const tab=this.activeTab,workspace=this.selection?.workspace

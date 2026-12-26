@@ -181,6 +181,8 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         return this.readonly || this.viewOnly || this.loading || this.saving || this.reconnecting
     }
     @ViewChild('codeHost') set codeHost(host:ElementRef<HTMLElement>|undefined) {
+        // Angular can refresh the query when the search bar toggles without replacing the host.
+        if(host && this.code?.view.dom.parentElement===host.nativeElement)return
         this.code?.destroy()
         this.code=undefined
         if(host){
