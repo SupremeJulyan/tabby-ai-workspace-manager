@@ -9,6 +9,7 @@ import { sftpCopy } from '../adapters/sftp-copy'
 import { RemotePathGuard } from '../security/remote-path'
 import { Subject } from 'rxjs'
 import { redactSensitiveText } from '../shared/redact'
+import { logOperation } from '../services/operation-log'
 import { ConfigService } from 'tabby-core'
 import { Workspace } from './workspace'
 import { SavedWorkspace, registerActiveWorkspace, writeWorkspaceCatalog, workspaceCatalogPath } from '../arw-cli/workspace-catalog'
@@ -69,6 +70,7 @@ export class ProjectStore {
     private disposed = false
     private catalogWrite: Promise<void> = Promise.resolve()
     private forwards = new Map<string,ProjectForwarding>()
+    private closing = new Set<Promise<void>>()
     private aiUsers = new Map<string,number>()
     constructor (private config: ConfigService, private catalogFile?: string, private startTransfer?: StartTransfer) {}
     connection (id: string, source?: object): string|undefined {
@@ -225,10 +227,15 @@ export class ProjectStore {
         const entry=this.forwards.get(id)
         if (!entry) return
         this.forwards.delete(id)
+        // A forward stops being discoverable before its cleanup and catalog write finish.
+        const closing=(async()=>{
+            await entry.ready.catch(()=>undefined)
+            await this.cleanup(entry)
+            await this.syncCatalog()
+        })().finally(()=>this.closing.delete(closing))
+        this.closing.add(closing)
         this.setState(id,error===undefined?'saved':'error',t('连接关闭'),error)
-        await entry.ready.catch(()=>undefined)
-        await this.cleanup(entry)
-        await this.syncCatalog()
+        await closing
     }
     retainForAi(id:string):()=>void {
         this.aiUsers.set(id,(this.aiUsers.get(id)??0)+1)
@@ -238,7 +245,10 @@ export class ProjectStore {
             released=true
             const count=(this.aiUsers.get(id)??1)-1
             if(count>0)this.aiUsers.set(id,count)
-            else {this.aiUsers.delete(id);void this.close(id)}
+            else {
+                this.aiUsers.delete(id)
+                void this.close(id).catch(error=>logOperation('关闭 AI 工作区转发',{id,error:String(error)}))
+            }
         }
     }
     hasAiUsers(id:string):boolean {return this.aiUsers.has(id)}
@@ -252,12 +262,16 @@ export class ProjectStore {
             if (!key.startsWith('local:') || !Array.isArray(projects)) continue
             for (const project of projects) await this.open(project,localWorkspace(project.root))
         }
-        await this.syncCatalog()
+        if(!this.disposed)await this.syncCatalog()
     }
     async ngOnDestroy (): Promise<void> {
         this.disposed=true
         this.aiUsers.clear()
-        await Promise.all([...this.forwards.keys()].map(id=>this.close(id)))
+        const active=[...this.forwards.keys()].map(id=>this.close(id))
+        const results=await Promise.allSettled([...active,...this.closing])
+        await this.catalogWrite
+        const failed=results.find(result=>result.status==='rejected')
+        if(failed)throw failed.reason
     }
     syncCatalog (): Promise<void> {
         if (!this.catalogFile) return Promise.resolve()

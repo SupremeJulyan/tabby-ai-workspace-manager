@@ -1132,6 +1132,7 @@ test('restored AI bindings automatically open transient forwarding on the replac
         }
         throw new Error('Transient workspace forwarding did not start')
     }
+    let resumeCatalog,pendingCatalog,shutdown
     try{
         const first=makeRemote();registry.selectionChanged.next({terminal:ai,selection:makeSelection(first)})
         const original=await waitForForward()
@@ -1142,11 +1143,28 @@ test('restored AI bindings automatically open transient forwarding on the replac
         const recovered=await waitForForward()
         assert.notEqual(recovered.configPath,original.configPath)
         assert.equal(replacement.open,true)
+        const syncCatalog=store.syncCatalog.bind(store)
+        const catalogPaused=new Promise(resolve=>{
+            store.syncCatalog=()=>{
+                store.syncCatalog=syncCatalog
+                return pendingCatalog=new Promise(resume=>{resumeCatalog=resume;resolve()}).then(syncCatalog)
+            }
+        })
         ai.destroyed$.next()
-        for(let i=0;i<100&&replacement.references();i++)await new Promise(resolve=>setTimeout(resolve,5))
-        for(let i=0;i<100&&(await readWorkspaceCatalog(join(directory,'omw/workspaces.json'))).workspaces.length;i++)await new Promise(resolve=>setTimeout(resolve,5))
+        await catalogPaused
+        let destroyed=false
+        shutdown=store.ngOnDestroy().then(()=>{destroyed=true})
+        await new Promise(resolve=>setImmediate(resolve))
+        assert.equal(destroyed,false,'shutdown waits for the catalog update started by AI tab closure')
+        resumeCatalog()
+        await shutdown
+        assert.equal(replacement.references(),0)
         assert.deepEqual((await readWorkspaceCatalog(join(directory,'omw/workspaces.json'))).workspaces,[])
-    }finally{decorator.ngOnDestroy();await store.ngOnDestroy();await rm(directory,{recursive:true,force:true})}
+    }finally{
+        resumeCatalog?.();decorator.ngOnDestroy()
+        await (shutdown??store.ngOnDestroy());await pendingCatalog
+        await rm(directory,{recursive:true,force:true})
+    }
 })
 test('AI terminal opens as the right split pane of the workspace terminal',async()=>{
     const {Subject}=await import('rxjs')
