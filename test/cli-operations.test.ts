@@ -119,7 +119,8 @@ test('CLI performs structured reads and listings, searches, edits, and file mana
     list: async path => ({entries: await workspace.list(path)}),
     read: path => workspace.read(path),
     write: (path, content, _signal, hash) => workspace.write(path, content, hash),
-    run: (command, signal, options) => workspace.run(command, signal, options),
+    run: (command, signal, options) => command === 'printf %s "$HOME"'
+      ? Promise.resolve({stdout:root,stderr:'',exitCode:0}) : workspace.run(command, signal, options),
   }, join(root, 'audit.jsonl'));
   await server.start();
   const config = join(root, 'connection.json');
@@ -184,10 +185,10 @@ test('CLI performs structured reads and listings, searches, edits, and file mana
   const binary = Buffer.alloc(2 * 1024 * 1024 + 11, 0x81); binary[0] = 0;
   const source = join(root, 'source.bin');
   await writeFile(source, binary);
-  await cli('upload', source, 'folder-upload');
-  await cli('download', 'folder-upload/source.bin', downloadDir);
+  await cli('upload', source, '~/folder-upload');
+  await cli('download', '~/folder-upload/source.bin', downloadDir);
   assert.deepEqual(await readFile(join(downloadDir, 'source.bin')), binary);
-  await cli('download', 'folder-upload', downloadDir);
+  await cli('download', '~/folder-upload', downloadDir);
   assert.deepEqual(await readFile(join(downloadDir, 'folder-upload', 'source.bin')), binary);
   await assert.rejects(cli('download', 'folder-upload/source.bin', downloadDir), /already exists/);
   await assert.rejects(cli('upload', source, 'folder-upload'), /already exists/);

@@ -112,6 +112,8 @@ arw download remote-file ./local-directory
 
 批量 `list`、`read`、`find-text` 的过滤条件和 `edit` 的替换项可使用 `--json JSON` 或 `--json-file FILE`。`write PATH TEXT` 默认覆盖；用 `--append` 追加。`exec` 默认返回 JSON，`--raw` 输出原始流；跨平台多行命令建议用 UTF-8 脚本文件 `arw exec --file SCRIPT`（脚本建议使用 LF 换行），避免本地 shell 的引号和转义差异。普通终端可用 `--id ID` 指定目标。运行 `arw COMMAND --help` 查看用法。
 
+在 Tabby SSH 工作区中，`arw list '~/project'` 这样的远端文件参数使用远端账号的家目录。给参数加引号，避免本地 Shell 先展开 `~`。`arw exec 'cd ~/project && pwd'` 也支持简单、未加引号的 `~/` 路径；复杂命令请用远端绝对路径。工作区边界和符号链接检查不变。
+
 ## License
 
 [MIT](LICENSE)

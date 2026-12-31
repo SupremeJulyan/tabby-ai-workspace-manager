@@ -16,6 +16,7 @@ import { fileOperation, integer, object, text, selectBytes } from './operations'
 import { agentActivity, ActivityAborted } from './agent-activity';
 import { arwTextLimit } from './text-limit';
 import { remoteSnapshotDiffCommand, remoteSnapshotRestoreCommand } from './remote-snapshot';
+import { remoteHomePaths } from './home-path';
 
 export interface ForwardingBackend {
   activityScope?: string;
@@ -291,6 +292,9 @@ export class ForwardingServer {
     if (!spec) throw new Error('Unsupported CLI operation');
     const fields = ['remote_upload','remote_download'].includes(String(input.name)) ? ['action', 'path', 'transferId', 'data', 'size', 'confirmDownload'] : spec.fields;
     if (Object.keys(values).some(key => key !== 'workspaceId' && !fields.includes(key))) throw new Error('Unsupported argument for this CLI operation');
+    const homePaths = remoteHomePaths(this.backend, signal);
+    const files = async (tool: string, args: Record<string, unknown>) =>
+      fileOperation(this.backend, tool, await homePaths.fields(args, ['path','sourcePath','targetPath']), signal);
     switch (input.name) {
       case 'current_remote_file':
         return null;
@@ -299,14 +303,16 @@ export class ForwardingServer {
         if (!this.backend.copy) throw new Error('SFTP copy is unavailable for this workspace');
         const actions=input.name==='remote_upload'?['stat','mkdir','open-write','write','close','cancel']:['stat','open-read','read','close','cancel'];
         if(!actions.includes(text(values.action,'action')))throw new Error('Unsupported transfer action');
-        return this.backend.copy(values, signal, this.controller.signal);
+        const expanded = await homePaths.fields(values, ['path']);
+        const result = await this.backend.copy(expanded, signal, this.controller.signal);
+        return expanded !== values && values.action === 'stat' ? {...object(result), path:expanded.path} : result;
       }
       case 'remote_git_pull':
       case 'remote_git_push': {
         const action=input.name==='remote_git_pull'?'pull':'push';
-        const path=text(values.path??'.','path');
         if(!this.backend.git)throw new Error('Local Git relay is unavailable for this workspace');
-        return this.backend.git(action,path,signal);
+        const expanded = await homePaths.fields(values, ['path']);
+        return this.backend.git(action,text(expanded.path??'.','path'),signal);
       }
       case 'remote_output': {
         const output = retainedOutputs.get(text(values.outputId, 'outputId'));
@@ -419,7 +425,7 @@ export class ForwardingServer {
       case 'remote_list_many': {
         const reading = input.name === 'remote_read';
         const tool = reading ? 'remote_read' : 'remote_list';
-        if (values.requests === undefined && input.name !== 'remote_list_many') return fileOperation(this.backend, tool, values, signal);
+        if (values.requests === undefined && input.name !== 'remote_list_many') return files(tool, values);
         if (Object.keys(values).some(key => !['workspaceId','requests'].includes(key))) throw new Error('Pass batch arguments inside requests');
         if (!Array.isArray(values.requests) || values.requests.length < 1 || values.requests.length > 16) throw new Error('requests must contain 1 to 16 items');
         const allowed = (reading ? commands.read : commands.list).fields.filter(key => key !== 'requests');
@@ -442,7 +448,7 @@ export class ForwardingServer {
         });
         const completed = await Promise.all(requests.map(async item => {
           try {
-            const value = object(await fileOperation(this.backend,tool,item.args,signal));
+            const value = object(await files(tool,item.args));
             const count = reading ? Buffer.byteLength(text(value.content,'content')) : (value.entries as unknown[]).length;
             if (count > item.budget) throw new Error(reading ? 'Read exceeded the requested byte budget' : 'Directory exceeded its entry limit');
             return {count,result:{...value,path:item.path,status:'ok'}};
@@ -460,7 +466,7 @@ export class ForwardingServer {
           signal.throwIfAborted();
           const args = object(request);
           if (Object.keys(args).some(key => !commands.read.fields.includes(key))) throw new Error('Unsupported read argument');
-          const result = object(await fileOperation(this.backend, 'remote_read', args, signal));
+          const result = object(await files('remote_read', args));
           const content = text(result.content, 'content');
           const bytes = Buffer.byteLength(content);
           if (bytes > remaining) { results.push({path: args.path, skipped: true, reason: 'maxBytes exceeded'}); break; }
@@ -474,8 +480,16 @@ export class ForwardingServer {
         return {results, truncated, complete, fullFiles};
       }
       case 'run_remote_command': {
-        const command = text(values.command, 'command');
-        assertCommandAllowed(command, workspace.root);
+        let command = text(values.command, 'command');
+        try {
+          assertCommandAllowed(command, workspace.root);
+        } catch (error) {
+          if (!(error instanceof CommandPolicyError) || !/outside-workspace/.test(error.message)) throw error;
+          const expanded = await homePaths.command(command);
+          if (expanded === command) throw error;
+          assertCommandAllowed(expanded, workspace.root);
+          command = expanded;
+        }
         await this.backend.validateCommand?.(command, signal);
         signal.throwIfAborted();
         const result = object(await this.backend.run(command, signal, {maxBytes: 8 * 1024 * 1024, interruptible:true}));
@@ -492,7 +506,7 @@ export class ForwardingServer {
         return {...result, stdout: stdout.content, stderr: stderr.content, captureTruncated, hasMore:true, completionKnown, truncated:true, complete:false, outputId,
           nextOffsets: {stdout: stdout.nextOffset, stderr: stderr.nextOffset}};
       }
-      default: return fileOperation(this.backend, String(input.name), values, signal);
+      default: return files(String(input.name), values);
     }
   }
 

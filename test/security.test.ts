@@ -141,12 +141,13 @@ test('CLI reads may leave the workspace while writes and command forwarding enfo
     await mkdir(root); await mkdir(outside)
     await writeFile(join(outside, 'secret'), 'private')
     await symlink(outside, join(root, 'escape'))
+    let home = root
     const session = {open: true, profile: {options: {host: 'fixture'}},
         ssh: {async openSessionChannel() {
             const data$ = new Subject<Buffer>(), extendedData$ = new Subject<[number, Buffer]>(), closed$ = new Subject<void>()
             let child: ReturnType<typeof spawn>|undefined
             return {data$, extendedData$, closed$, async requestExec(command: string) {
-                child = spawn('/bin/sh', ['-c', command])
+                child = spawn('/bin/sh', ['-c', command], {env:{...process.env, HOME:home}})
                 child.stdout!.on('data', chunk => data$.next(chunk))
                 child.stderr!.on('data', chunk => extendedData$.next([1, chunk]))
                 child.on('close', () => closed$.next())
@@ -192,6 +193,29 @@ test('CLI reads may leave the workspace while writes and command forwarding enfo
             if(name==='remote_write')assert.equal(result.status,'error')
             else assert.notEqual(result.status,'error',JSON.stringify(result))
         }
+        const invoke = async (name:string, args:Record<string, unknown>) => {
+            const response = await ipcFetch(server.connection,{method:'POST',body:JSON.stringify({name,arguments:{workspaceId:'one',...args}})})
+            return (await response.json() as any).result
+        }
+        assert.equal((await invoke('remote_read',{path:'~/safe'})).content,'safe-content')
+        const reads = await invoke('remote_read',{requests:[{path:'~/safe'},{path:'safe'}]})
+        assert.deepEqual(reads.results.map((item:any)=>item.content),['safe-content','safe-content'])
+        assert.ok((await invoke('remote_list',{path:'~'})).entries.some((item:any)=>item.name==='safe'))
+        assert.equal((await invoke('run_remote_command',{command:'cd ~/ && pwd'})).stdout,`${root}\n`)
+        assert.equal((await invoke('run_remote_command',{command:'printf task > ~/report'})).exitCode,0)
+        assert.equal(await readFile(join(root,'report'),'utf8'),'task')
+        assert.equal((await invoke('remote_create_file',{path:'~/created'})).created,true)
+        assert.equal((await invoke('remote_move',{sourcePath:'~/created',targetPath:'~/moved'})).moved,true)
+        assert.ok((await stat(join(root,'moved'))).isFile())
+        await assert.rejects(stat(join(root,'~')),{code:'ENOENT'})
+        for (const command of ['touch ~/escape/new-file', "cd '~/escape'", 'rm -rf ~/escape']) {
+            assert.equal((await invoke('run_remote_command',{command})).code,'POLICY_DENIED',command)
+        }
+        home = directory
+        assert.equal((await invoke('remote_read',{path:'~/outside/secret'})).content,'private')
+        assert.equal((await invoke('remote_write',{path:'~/outside/new-file',content:'unsafe'})).code,'POLICY_DENIED')
+        assert.equal((await invoke('run_remote_command',{command:'cd ~/outside'})).code,'POLICY_DENIED')
+        assert.equal((await invoke('run_remote_command',{command:'cd ~/root && pwd'})).stdout,`${root}\n`)
         await assert.rejects(stat(join(outside, 'new-file')))
     } finally {await server.stop()}
 })

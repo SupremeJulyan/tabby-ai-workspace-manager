@@ -2,6 +2,7 @@ import { lstat, mkdir, open, readdir, unlink, copyFile, constants } from 'node:f
 import { basename, dirname, join, posix, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { object, text } from './operations';
+import { isHomePath } from './home-path';
 
 type Invoke = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 interface Endpoint { remote: boolean; path: string }
@@ -24,6 +25,10 @@ export async function transfer(direction:'upload'|'download',args: Record<string
     if (entry.remote) {
       const result = await control({action: 'stat', path: entry.path});
       progressSupported = result.nativeProgress === true;
+      if (isHomePath(entry.path)) {
+        if (typeof result.path !== 'string' || !posix.isAbsolute(result.path)) throw new Error('Remote HOME expansion unavailable; pass an absolute remote path');
+        entry.path = posix.normalize(result.path);
+      }
       return result as {exists: boolean; directory?: boolean};
     }
     const info = await lstat(entry.path).catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
@@ -31,13 +36,14 @@ export async function transfer(direction:'upload'|'download',args: Record<string
     return {exists: !!info, directory: info?.isDirectory()};
   };
   const child = (entry: Endpoint, name: string): Endpoint => ({remote: entry.remote, path: entry.remote ? posix.join(entry.path, name) : join(entry.path, name)});
-  const name = source.remote ? posix.basename(source.path) : basename(source.path);
   const destinationInfo = await stat(target);
   if (args.directoryDestination && !destinationInfo.directory) throw new Error('Transfer destination must be an existing directory');
+  const sourceInfo = source.remote && isHomePath(source.path) ? await stat(source) : undefined;
+  const name = source.remote ? posix.basename(source.path) : basename(source.path);
   const destination = destinationInfo.directory ? child(target, name) : target;
   let files = 0, bytes = 0;
-  const visit = async (from: Endpoint, to: Endpoint): Promise<void> => {
-    const info = await stat(from);
+  const visit = async (from: Endpoint, to: Endpoint, info?: {exists:boolean; directory?:boolean}): Promise<void> => {
+    info ??= await stat(from);
     if (!info.exists) throw new Error('Copy source does not exist');
     if (info.directory && !args.recursive) throw new Error(`Use ${direction} -r to transfer a directory`);
     if ((await stat(to)).exists) throw new Error('Copy target already exists');
@@ -113,6 +119,6 @@ export async function transfer(direction:'upload'|'download',args: Record<string
     }
     files++;
   };
-  await visit(source, destination);
+  await visit(source, destination, sourceInfo);
   return {copied: true, files, bytes, destination: destination.path};
 }
