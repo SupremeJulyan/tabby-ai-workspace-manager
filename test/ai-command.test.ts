@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { aiName, commandTokens, configuredAiCommands, parseAiCommand } from '../src/arw-ai-cli/ai-command'
+import { AI_CLI_PRESETS, aiName, commandTokens, configuredAiCommands, createAiCommand, parseAiCommand } from '../src/arw-ai-cli/ai-command'
 import { CODEX_FULL_ACCESS_ARGUMENTS } from '../src/arw-ai-cli/defaults'
 
 test('AI commands parse absolute binaries, quoted paths, and arguments without shell expansion',()=>{
@@ -46,4 +46,27 @@ test('legacy AI CLI configuration migrates into a selectable command entry',()=>
     assert.equal(agents[0].proxyUrl,'http://127.0.0.1:7897')
     assert.deepEqual(agents[0].legacyShell,{command:'/bin/bash'})
     assert.equal(agents[1].id,'default-claude')
+})
+
+test('AI CLI presets fill maximum-permission startup and recovery commands',()=>{
+    assert.deepEqual(AI_CLI_PRESETS.map(preset=>preset.id),['codex','claude','gemini','opencode','copilot','pi'])
+    const expected:Record<string,{command:string;resumeCommand:string}> = {
+        codex:{command:'codex --no-daemon --sandbox danger-full-access --ask-for-approval on-request',
+            resumeCommand:'codex resume --last --no-daemon --sandbox danger-full-access --ask-for-approval on-request'},
+        claude:{command:'claude --dangerously-skip-permissions',resumeCommand:'claude --continue --dangerously-skip-permissions'},
+        gemini:{command:'gemini --approval-mode=yolo',resumeCommand:'gemini --resume latest --approval-mode=yolo'},
+        opencode:{command:'opencode --auto',resumeCommand:'opencode --continue --auto'},
+        copilot:{command:'copilot --allow-all',resumeCommand:'copilot --continue --allow-all'},
+        pi:{command:'pi',resumeCommand:'pi --continue'},
+    }
+    for(const preset of AI_CLI_PRESETS){
+        const created=createAiCommand(preset.id)
+        assert.equal(created.command,expected[preset.id].command,preset.id)
+        assert.equal(created.resumeCommand,expected[preset.id].resumeCommand,preset.id)
+        assert.equal(created.proxyUrl,'')
+        assert.ok(created.id)
+        assert.notEqual(created.id,preset.id)
+    }
+    assert.equal(createAiCommand().command,'')
+    assert.throws(()=>createAiCommand('missing'),/Unknown AI CLI preset/)
 })

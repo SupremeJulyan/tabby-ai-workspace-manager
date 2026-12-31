@@ -80,8 +80,33 @@ function commandLine (executable: string, args: string[]): string {
     return [executable, ...args].map(shellQuote).join(' ')
 }
 
-export function createAiCommand (): AiCommandConfiguration {
-    return { id: randomUUID(), command: '', resumeCommand: '', proxyUrl: '' }
+export interface AiCliPreset {
+    id: string
+    name: string
+    command: string
+    resumeCommand: string
+}
+
+const CODEX_COMMAND = ['codex', ...CODEX_FULL_ACCESS_ARGUMENTS].join(' ')
+const CODEX_RESUME_COMMAND = ['codex', 'resume', '--last', ...CODEX_FULL_ACCESS_ARGUMENTS].join(' ')
+const CLAUDE_COMMAND = 'claude --dangerously-skip-permissions'
+const CLAUDE_RESUME_COMMAND = 'claude --continue --dangerously-skip-permissions'
+
+/** Mainstream agent CLIs with their highest-permission launch and recovery commands. */
+export const AI_CLI_PRESETS: readonly AiCliPreset[] = [
+    { id: 'codex', name: 'Codex', command: CODEX_COMMAND, resumeCommand: CODEX_RESUME_COMMAND },
+    { id: 'claude', name: 'Claude Code', command: CLAUDE_COMMAND, resumeCommand: CLAUDE_RESUME_COMMAND },
+    { id: 'gemini', name: 'Gemini CLI', command: 'gemini --approval-mode=yolo', resumeCommand: 'gemini --resume latest --approval-mode=yolo' },
+    { id: 'opencode', name: 'OpenCode', command: 'opencode --auto', resumeCommand: 'opencode --continue --auto' },
+    { id: 'copilot', name: 'GitHub Copilot CLI', command: 'copilot --allow-all', resumeCommand: 'copilot --continue --allow-all' },
+    { id: 'pi', name: 'Pi', command: 'pi', resumeCommand: 'pi --continue' },
+]
+
+export function createAiCommand (presetId = ''): AiCommandConfiguration {
+    if (!presetId) return { id: randomUUID(), command: '', resumeCommand: '', proxyUrl: '' }
+    const preset = AI_CLI_PRESETS.find(candidate => candidate.id === presetId)
+    if (!preset) throw new Error(`Unknown AI CLI preset: ${presetId}`)
+    return { id: randomUUID(), command: preset.command, resumeCommand: preset.resumeCommand, proxyUrl: '' }
 }
 
 export function configuredAiCommands (omw: any): AiCommandConfiguration[] {
@@ -121,21 +146,9 @@ export function configuredAiCommands (omw: any): AiCommandConfiguration[] {
 }
 
 function defaultCodexCommand (): AiCommandConfiguration {
-    const args=[...CODEX_FULL_ACCESS_ARGUMENTS]
-    return {
-        id: 'default-codex',
-        command: ['codex',...args].join(' '),
-        resumeCommand: ['codex','resume','--last',...args].join(' '),
-        proxyUrl: '',
-    }
+    return { id: 'default-codex', command: CODEX_COMMAND, resumeCommand: CODEX_RESUME_COMMAND, proxyUrl: '' }
 }
 
 function defaultClaudeCommand (): AiCommandConfiguration {
-    const args=['--dangerously-skip-permissions']
-    return {
-        id: 'default-claude',
-        command: ['claude',...args].join(' '),
-        resumeCommand: ['claude','--continue',...args].join(' '),
-        proxyUrl: '',
-    }
+    return { id: 'default-claude', command: CLAUDE_COMMAND, resumeCommand: CLAUDE_RESUME_COMMAND, proxyUrl: '' }
 }

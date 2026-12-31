@@ -6,7 +6,7 @@ import { ConfigService, ProfilesService } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 import { aiProxyEnvironment } from './proxy'
 import { t } from '../shared/i18n'
-import { aiName, configuredAiCommands, createAiCommand, parseAiCommand } from './ai-command'
+import { AI_CLI_PRESETS, aiName, configuredAiCommands, createAiCommand, parseAiCommand } from './ai-command'
 import { configuredShell } from './settings-shell'
 import { defaultShell } from './default-shell'
 import { sameShell, selectableShells } from './shell-selection'
@@ -25,8 +25,16 @@ import type { AgentShell } from './shell'
         <div class="form-group"><label for="arw-remote-file-limit">{{ '最多打开的文件数' | arwTranslate }}</label><input id="arw-remote-file-limit" type="number" min="1" max="9" step="1" class="form-control" [(ngModel)]="remoteFileLimit"><small>{{ '最多 9 个文件标签。达到上限时，先关闭最早打开且可以关闭的文件，再打开新文件。' | arwTranslate }}</small></div>
         <div class="arguments-grid"><div class="form-group"><label for="arw-workspace-width">{{ '工作区宽度（%）' | arwTranslate }}</label><input id="arw-workspace-width" type="number" min="1" max="99" step="1" class="form-control" [(ngModel)]="workspaceWidth"></div><div class="form-group"><label for="arw-ai-width">{{ 'AI 窗格宽度（%）' | arwTranslate }}</label><input id="arw-ai-width" type="number" min="1" max="99" step="1" class="form-control" [(ngModel)]="aiWidth"></div><div class="form-group"><label for="arw-file-height">{{ '文件区高度（%）' | arwTranslate }}</label><input id="arw-file-height" type="number" min="1" max="99" step="1" class="form-control" [(ngModel)]="fileHeight"></div><div class="form-group"><label for="arw-terminal-height">{{ '主终端高度（%）' | arwTranslate }}</label><input id="arw-terminal-height" type="number" min="1" max="99" step="1" class="form-control" [(ngModel)]="terminalHeight"></div></div><small>{{ '左右宽度与上下高度分别合计 100%，修改一项会联动另一项；新开窗格或重新排列时生效。' | arwTranslate }}</small>
         <small>{{ '布局设置对新打开的文件和 AI 终端生效。' | arwTranslate }}</small>
-      </section><section class="settings-section"><div class="section-heading"><h4>{{ 'AI 命令' | arwTranslate }}</h4>
-        <button type="button" class="btn btn-secondary btn-sm" (click)="addAi()">{{ '添加 AI' | arwTranslate }}</button></div>
+      </section><section class="settings-section"><h4>{{ 'AI 命令' | arwTranslate }}</h4>
+      <div class="ai-add">
+        <div class="form-group"><label for="arw-ai-preset">{{ 'AI CLI 预设' | arwTranslate }}</label>
+          <select id="arw-ai-preset" class="form-control" [(ngModel)]="selectedPreset">
+            <option *ngFor="let preset of aiPresets" [value]="preset.id">{{preset.name}}</option>
+            <option value="">{{ '自定义' | arwTranslate }}</option>
+          </select>
+          <small>{{ '预设会填入启动和恢复命令，默认使用最高权限参数（可能跳过审批或允许访问工作区外路径）；保存前可修改。' | arwTranslate }}</small></div>
+        <button type="button" class="btn btn-secondary btn-sm" (click)="addAi(selectedPreset)">{{ '添加 AI' | arwTranslate }}</button>
+      </div>
       <div class="form-group"><label for="arw-ai-shell">{{ '启动 Shell' | arwTranslate }}</label>
         <select id="arw-ai-shell" class="form-control" [(ngModel)]="shellId" [disabled]="!shells.length"><option value="">{{ '请选择 Tabby 的本地 Shell' | arwTranslate }}</option>
           <option *ngFor="let shell of shells" [value]="shell.id">{{shell.name}} — {{shell.command}}</option></select>
@@ -57,8 +65,9 @@ import type { AgentShell } from './shell'
       .settings-page{max-width:920px;padding:8px 0 28px}
       header{margin-bottom:26px}h3{font-size:24px;font-weight:500;margin:0 0 10px}header p{font-size:13px;line-height:1.7;opacity:.65;margin:0}
       .settings-section{padding:20px;margin-bottom:18px;border:1px solid #8883;border-radius:10px;background:#88888806;min-width:0}
-      .section-heading,.ai-command-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
-      h4{font-size:14px;font-weight:600;margin:0 0 18px}.section-heading h4{margin:0}
+      .ai-command-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+      h4{font-size:14px;font-weight:600;margin:0 0 18px}
+      .ai-add{display:flex;align-items:flex-end;gap:12px;margin-bottom:18px}.ai-add .form-group{flex:1;margin:0}.ai-add button{height:38px;white-space:nowrap}
       .ai-command{padding:16px;margin-top:16px;border:1px solid #8883;border-radius:8px}.ai-command-heading{margin-bottom:16px}.ai-command-heading strong{font-size:12px}.ai-command-heading button{padding:0 4px;font-size:12px}
       .form-group{margin:0 0 18px;min-width:0}.form-group:last-child{margin-bottom:0}
       label{display:block;font-size:12px;font-weight:500;margin-bottom:8px}
@@ -72,7 +81,7 @@ import type { AgentShell } from './shell'
       .settings-note{margin:0 2px 20px}.settings-note small{margin:0}
       .settings-actions{display:flex;align-items:center;gap:14px;padding-top:16px;border-top:1px solid #8883}.settings-actions button{min-width:100px;border-radius:6px;font-size:13px;padding:9px 18px}.settings-actions span{font-size:12px;color:#7bc89a}
       .text-danger{font-size:12px;line-height:1.7;padding:10px 12px;border-radius:6px;background:#d9534f10;overflow-wrap:anywhere}
-      @media(max-width:900px){.arguments-grid{grid-template-columns:minmax(0,1fr)}.settings-section{padding:16px}.ai-command{padding:12px}}
+      @media(max-width:900px){.arguments-grid{grid-template-columns:minmax(0,1fr)}.settings-section{padding:16px}.ai-command{padding:12px}.ai-add{flex-wrap:wrap}.ai-add button{width:100%}}
     `],
 })
 export class ArwSettingsComponent {
@@ -87,6 +96,8 @@ export class ArwSettingsComponent {
     get terminalHeight():number {return this.proportions.terminalHeight}
     set terminalHeight(value:number) {const height=panePercentage(value,this.terminalHeight);this.proportions.terminalHeight=height;this.proportions.fileHeight=100-height}
     agents=configuredAiCommands(this.config.store.omw)
+    aiPresets=AI_CLI_PRESETS
+    selectedPreset=AI_CLI_PRESETS[0].id
     shellId=''
     shells:AgentShell[]=[]
     smallScreen=false
@@ -126,8 +137,8 @@ export class ArwSettingsComponent {
     agentName(command:string):string {
         try{return aiName(command)}catch{return ''}
     }
-    addAi():void {
-        this.agents=[...this.agents,createAiCommand()]
+    addAi(presetId=''):void {
+        this.agents=[...this.agents,createAiCommand(presetId)]
         this.saved=false
     }
     removeAi(index:number):void {
