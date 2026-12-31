@@ -245,7 +245,8 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
     @HostListener('keydown',['$event']) searchKey(event:KeyboardEvent):void {
         if(this.isDiff)return
         if(event.defaultPrevented)return
-        this.search.key(event)
+        // Host listeners run outside the Angular zone, so the search panel needs an explicit change detection pass.
+        this.zone.run(()=>this.search.key(event))
         if(event.defaultPrevented)this.render()
     }
     openSearch(replace:boolean):void{this.search.open(replace);this.render()}

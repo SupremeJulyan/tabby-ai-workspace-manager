@@ -4,7 +4,7 @@ import { checkFileReadSize, fileReadLimit } from '../shared/file-size-policy'
 import { filePaneReleaseDelayMs, type PaneLayout } from '../shared/pane-layout'
 import { t } from '../shared/i18n'
 import { openFilePane } from './open-file-pane'
-import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, HostListener, Injector, ViewChild } from '@angular/core'
+import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, HostListener, Injector, NgZone, ViewChild } from '@angular/core'
 import { AppService, BaseTabComponent, NotificationsService, PlatformService, TabsService, type RecoveryToken } from 'tabby-core'
 import { join } from 'node:path'
 import type { Workspace } from './workspace'
@@ -79,13 +79,15 @@ export class ArwPreviewComponent extends BaseTabComponent implements AfterViewIn
     private tabs:TabsService
     private notifications:NotificationsService
     private detector:ChangeDetectorRef
+    private zone:NgZone
     @ViewChild('pdfCanvasHost') pdfCanvasHost?:ElementRef<HTMLElement>
     @ViewChild('textPreview') textPreview?:ElementRef<HTMLTextAreaElement>
     @ViewChild('findInput') findInput?:ElementRef<HTMLInputElement>
     readonly search=new TextSearch(()=>this.text,()=>{},()=>this.textPreview?.nativeElement,
         ()=>this.findInput?.nativeElement,()=>false,()=>{this.source=true},()=>this.edit(true))
-    @HostListener('keydown',['$event']) searchKey(event:KeyboardEvent):void {if(this.isText&&!this.loading&&!this.error){this.search.key(event);if(event.defaultPrevented)this.render()}}
-    constructor(injector:Injector){super(injector);this.platform=injector.get(PlatformService);this.app=injector.get(AppService);this.tabs=injector.get(TabsService);this.notifications=injector.get(NotificationsService);this.detector=injector.get(ChangeDetectorRef)}
+    // Host listeners run outside the Angular zone, so the search panel needs an explicit change detection pass.
+    @HostListener('keydown',['$event']) searchKey(event:KeyboardEvent):void {if(this.isText&&!this.loading&&!this.error){this.zone.run(()=>this.search.key(event));if(event.defaultPrevented)this.render()}}
+    constructor(injector:Injector){super(injector);this.platform=injector.get(PlatformService);this.app=injector.get(AppService);this.tabs=injector.get(TabsService);this.notifications=injector.get(NotificationsService);this.detector=injector.get(ChangeDetectorRef);this.zone=injector.get(NgZone)}
     get kind(){return previewKind(this.filePath)}
     get isText(){return this.kind==='markdown'||this.kind==='csv'}
     get canEdit(){return this.isText&&this.encoding==='UTF-8'&&this.byteLength<=textFileLimit&&!this.loading&&!this.error}
