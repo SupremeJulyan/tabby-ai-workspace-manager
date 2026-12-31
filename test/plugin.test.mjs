@@ -4398,7 +4398,7 @@ test('a real Git merge conflict stays out of bulk actions and opens for editing'
     const {localWorkspace}=require('../.build/arw-tree/workspace.js'),{localGitRunner}=require('../.build/arw-tree/git/local-git-push.js')
     const root=await fs.mkdtemp(join(tmpdir(),'arw-git-merge-')),runner=localGitRunner(),plugin=load()
     const git=(...args)=>runner(['-C',root,'-c','user.name=Fixture','-c','user.email=test@example.invalid','-c','commit.gpgsign=false',...args])
-    const opened=[],tree=new plugin.TreeComponent({current:new BehaviorSubject({terminal:{},workspace:localWorkspace(root),hint:''})},
+    const current=new BehaviorSubject(null),opened=[],tree=new plugin.TreeComponent({current},
         {openNewTab:p=>opened.push(p)},{},{},{},{},{showMessageBox:async()=>({response:1})})
     try{
         await git('init','-b','main')
@@ -4409,8 +4409,14 @@ test('a real Git merge conflict stays out of bulk actions and opens for editing'
             await fs.writeFile(file,name+'\n');await git('add','file.txt');await git('commit','-m',name)
         }
         await assert.rejects(git('merge','side'))
+        assert.match(await git('status','--porcelain'),/UU file.txt/)
+        // Register only after the conflict exists: the first scan can start automatically.
+        current.next({terminal:{},workspace:localWorkspace(root),hint:''})
         await tree.refresh();await tree.gitStatus()
-        const repo=tree.repositories[0],change=repo.groups[2].changes[0]
+        const repo=tree.repositories[0]
+        assert.ok(repo,'Expected the fixture repository to be discovered')
+        const change=repo.groups.find(group=>group.conflict)?.changes[0]
+        assert.equal(change?.path,'file.txt')
         assert.equal(repo.count,1)
         await tree.stageAll(repo);await tree.unstageAll(repo)
         assert.match(await git('status','--porcelain'),/UU file.txt/)
