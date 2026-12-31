@@ -1,9 +1,23 @@
-import { selectPaneWorkspace, updateWorkspaceVisibility, workspaceHiddenPanes } from './workspace-pane-visibility'
+import { selectAiWorkspace, selectPaneWorkspace, setWorkspaceAiPanesSuppressed, updateWorkspaceVisibility, workspaceHiddenPanes } from './workspace-pane-visibility'
+import { selectScreenLayer, smallScreenEnabled } from './small-screen'
 import type { AppService, BaseTabComponent, SplitTabComponent } from 'tabby-core'
 import { isAiPane, isFilePane, paneMatchesWorkspace, type WorkspacePaneIdentity } from './pane-kind'
 import { selectedStackedPane, selectStackedPane, stackedHiddenPanes } from './pane-layout'
 import { collapsedAiPanes, orderedAiPanes, orderedFilePanes } from '../arw-ai-cli/collapsed-panes'
 import { tileWorkspacePanes } from '../arw-ai-cli/tiling'
+
+export function revealAiPane(app:AppService,split:SplitTabComponent,tab:BaseTabComponent):void {
+    app.selectTab(split)
+    const panes=split.getAllTabs()
+    setWorkspaceAiPanesSuppressed(split,false)
+    selectAiWorkspace(split,tab)
+    updateWorkspaceVisibility(split,panes)
+    collapsedAiPanes.delete(tab)
+    selectStackedPane(split,'ai',tab,orderedAiPanes(split,panes.filter(isAiPane)))
+    if(smallScreenEnabled(app))selectScreenLayer(split,'ai')
+    split.focus(tab)
+    tileWorkspacePanes(app,split,true)
+}
 
 /** Reveal matching live panes without destroying sessions or selecting several tabs in succession. */
 export function activateWorkspacePanes(app:AppService,workspace:WorkspacePaneIdentity,focusTarget?:BaseTabComponent):boolean {

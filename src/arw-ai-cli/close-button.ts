@@ -30,9 +30,9 @@ function controlsFor (tab:BaseTabComponent,app:AppService,kind:WorkspacePaneKind
 }
 
 /** Workspace header for this AI pane, respecting Tabby's process and pinned-tab guards. */
-export function addAiCloseButton (tab:BaseTerminalTabComponent<any>,app:AppService,onError:(error:unknown)=>void):(()=>void)|undefined {
+export function addAiCloseButton (tab:BaseTerminalTabComponent<any>,app:AppService,onError:(error:unknown)=>void,sessionId?:number):(()=>void)|undefined {
     if(!isAiPane(tab))return
-    return addPaneCloseButton(tab,app,onError,'ai')
+    return addPaneCloseButton(tab,app,onError,'ai',sessionId)
 }
 
 /** File panes use the exact same controls and collapse behavior as AI panes. */
@@ -41,7 +41,7 @@ export function addFileCloseButton (tab:BaseTabComponent,app:AppService,onError:
     return addPaneCloseButton(tab,app,onError,'file')
 }
 
-function addPaneCloseButton (tab:BaseTabComponent,app:AppService,onError:(error:unknown)=>void,kind:WorkspacePaneKind):(()=>void)|undefined {
+function addPaneCloseButton (tab:BaseTabComponent,app:AppService,onError:(error:unknown)=>void,kind:WorkspacePaneKind,sessionId?:number):(()=>void)|undefined {
     const host=paneHost(tab)
     if(!host?.ownerDocument)return
     const header=host.ownerDocument.createElement('div')
@@ -52,7 +52,7 @@ function addPaneCloseButton (tab:BaseTabComponent,app:AppService,onError:(error:
     Object.assign(header.style,{display:'grid',gridTemplateColumns:'22px minmax(0, 1fr) auto 22px',alignItems:'center',flex:'0 0 30px',minHeight:'30px',gap:'6px',padding:'0 8px',borderBottom:'1px solid var(--arw-border)',color:'inherit'})
     const title=host.ownerDocument.createElement('span')
     if(kind==='ai')titleAiTabs([tab])
-    const paneTitle=()=>kind==='ai'?aiPaneTitle(tab):tab.title||tab.customTitle||''
+    const paneTitle=()=>kind==='ai'?(sessionId?`#${sessionId} · `:'')+aiPaneTitle(tab):tab.title||tab.customTitle||''
     title.textContent=paneTitle()
     title.title=title.textContent
     Object.assign(title.style,{fontSize:'inherit',opacity:'var(--arw-subtle-opacity,.75)',textAlign:'center',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'})

@@ -86,6 +86,8 @@ Remote image and PDF previews require SFTP.
 
 - Configure multiple AI startup commands, recovery commands, and HTTP/HTTPS proxies. AI names are parsed from binary filenames, and each workspace remembers its selected AI.
 - Open up to 9 AI terminals at a time, with collapse, restore, and close controls in the same tab.
+- **AI sessions** lists AI terminals by workspace across the current window. Each number matches a pane header. Click a row to reveal that pane, even if collapsed or stacked. The pending input count stays visible when the list is collapsed.
+- For Pi 1.1.0 or later, add `pi` as a launch command in AI settings and select it. The plugin enables Pi's OSC 7501 reports for Working, Needs input, Idle, Done, and Failed. Needs input reflects dialogs or sign-in requests reported by Pi, not analysis of chat text. Other CLIs, missing reports, or `PI_PROGRAM_STATUS=0` show Unknown.
 - Keep each AI terminal associated with its workspace when switching the sidebar.
 - Local and WSL AI terminals start at the selected workspace path. SSH AI terminals run locally and use ARW to bind to and access the selected remote directory. No extra local workspace prompt or remote AI CLI installation is needed; install and sign in to the AI CLI in the environment that launches it.
 - Continue previous sessions with Tabby's tab recovery and AI CLI recovery arguments.

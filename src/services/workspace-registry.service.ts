@@ -1,4 +1,5 @@
 import { scheduleSnapshotCleanup } from './snapshot-retention'
+import { AiSessions } from '../arw-ai-cli/ai-sessions'
 import { terminalLocalWorkspace } from '../adapters/wsl-workspace'
 import { isWslTerminal, resolveTerminalWorkspacePath, wslHomeDirectory } from '../shared/wsl-directory'
 import { workspaceRecoveryState } from '../shared/workspace-recovery'
@@ -44,6 +45,7 @@ function configuredRoot(terminal:BaseTerminalTabComponent<any>):string|undefined
 
 @Injectable()
 export class WorkspaceRegistry {
+    readonly aiSessions=new AiSessions()
     readonly current = new BehaviorSubject<WorkspaceSelection|null>(null)
     readonly sshSessionsChanged = new Subject<void>()
     get connectedSshTabs () {

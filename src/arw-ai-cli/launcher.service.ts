@@ -1,11 +1,9 @@
 import { wslLaunchDirectory } from '../shared/wsl-launch-directory'
 import { isWslTerminal } from '../shared/wsl-directory'
 import { wslBridgeEnvironment } from './wsl-bridge'
-import { paneLayout, selectStackedPane } from '../shared/pane-layout'
-import { orderedAiPanes } from './collapsed-panes'
-import { selectAiWorkspace, updateWorkspaceVisibility } from '../shared/workspace-pane-visibility'
+import { paneLayout } from '../shared/pane-layout'
+import { revealAiPane } from '../shared/activate-workspace-panes'
 import { isAiPane } from '../shared/pane-kind'
-import { tileWorkspacePanes } from './tiling'
 import { cliWorkspaceFiles } from '../arw-cli/workspace-files'
 import { gitRelayOperation } from '../adapters/git-relay-operation'
 import { activityScope } from '../arw-cli/agent-activity'
@@ -77,13 +75,7 @@ export class AiLauncherService {
             await split.add(source,tab,'l')
             if(app.tabs.includes(source))app.removeTab(source)
         }
-        app.selectTab(split)
-        const panes=split.getAllTabs()
-        selectAiWorkspace(split,tab)
-        updateWorkspaceVisibility(split,panes)
-        selectStackedPane(split,'ai',tab,orderedAiPanes(split,panes.filter(isAiPane)))
-        split.focus(tab)
-        tileWorkspacePanes(app,split,true)
+        revealAiPane(app,split,tab)
     }
     /** Launch the command configured under Settings → ARW → AI CLI. */
     async launchConfigured (selection: WorkspaceSelection, agentId?:string): Promise<void> {

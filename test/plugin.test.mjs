@@ -1649,6 +1649,34 @@ test('workspace terminal binding stays pinned without terminal cwd detection',as
     }finally{registry.unregister(terminal)}
 })
 
+test('Pi session list targets the blocked SSH pane and clears its badge on close',()=>{
+    const {Subject}=require('rxjs'),plugin=load()
+    const pane=()=>({profile:{type:'local',options:{env:{ARW_AGENT_COMMAND:'pi',ARW_WORKSPACE_KIND:'remote',
+        ARW_WORKSPACE_ROOT:'/project',ARW_WORKSPACE_HOST:'host',ARW_WORKSPACE_USER:'alice'}}},
+        focused$:new Subject(),destroyed$:new Subject(),sessionChanged$:new Subject(),
+        session:{output$:new Subject(),closed$:new Subject(),destroyed$:new Subject()}})
+    const first=pane(),second=pane()
+    let focused
+    const split={getAllTabs:()=>[first,second],focus:tab=>{focused=tab}}
+    const app={activeTabChange$:new Subject(),getParentTab:tab=>split.getAllTabs().includes(tab)?split:null,
+        tabs:[split],selectTab:tab=>{app.activeTab=tab}}
+    const registry=new plugin.WorkspaceRegistry(app,{run:fn=>fn()})
+    const decorator=new plugin.WorkspaceTerminalDecorator(registry)
+    const tree=new plugin.TreeComponent(registry,app,{},{disable:async()=>{}},{},{},{})
+    try{
+        decorator.attach(first);decorator.attach(second)
+        first.session.output$.next('\x1b]7501;state=working:app=pi\x07')
+        second.session.output$.next('\x1b]7501;state=blocked:app=pi:kind=permission\x07')
+        assert.equal(tree.waitingCount,1)
+        const target=tree.aiSessions.find(item=>item.state==='blocked')
+        tree.focusAiSession(target)
+        assert.equal(app.activeTab,split);assert.equal(focused,second)
+        second.destroyed$.next()
+        assert.equal(tree.waitingCount,0);assert.equal(tree.aiSessions.length,1)
+        focused=first;tree.focusAiSession(target);assert.equal(focused,first)
+    }finally{first.destroyed$.next();second.destroyed$.next();tree.ngOnDestroy();decorator.ngOnDestroy()}
+})
+
 test('remote AI binding survives decorator remounts, focus and placeholder cwd reports',async()=>{
     const {Subject}=await import('rxjs')
     const plugin=load(),focused=new Subject(),cwd=new Subject(),destroyed=new Subject()

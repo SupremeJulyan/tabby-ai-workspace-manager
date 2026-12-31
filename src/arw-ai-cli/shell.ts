@@ -1,3 +1,4 @@
+import { aiExecutableName } from './ai-command'
 import { wslShellArguments } from '../shared/wsl-shell'
 import { wslDirectoryArguments } from '../shared/wsl-launch-directory'
 import { wslBridgeSetup } from './wsl-bridge'
@@ -64,6 +65,10 @@ export function shellEnvironment (shell:AgentShell,applied:Record<string,string>
             keys.set(key,name)
             result[name]=value
         }
+    }
+    // Pi normally waits for an OSC 7501 handshake. Don't inject replies into a PTY.
+    if(applied.ARW_AGENT_COMMAND&&aiExecutableName(applied.ARW_AGENT_COMMAND)==='pi'&&!keys.has('pi_program_status')){
+        result.PI_PROGRAM_STATUS=process.env.PI_PROGRAM_STATUS==='0'?'0':'1'
     }
     return result
 }
@@ -157,7 +162,8 @@ function wslArguments (args:string[],tokens:string[],env:Record<string,string>={
     const exec=prefix.findIndex(argument=>argument==='--'||argument==='-e'||argument==='--exec')
     if(exec<0)prefix.push('--exec')
     else prefix.splice(exec,prefix.length-exec,'--exec')
-    prefix.push(...wslShellArguments(`${wslBridgeSetup(env)}exec ${posixLine(tokens)}`,true))
+    const status=env.PI_PROGRAM_STATUS==='1'&&aiExecutableName(tokens[0])==='pi'?'export PI_PROGRAM_STATUS=${PI_PROGRAM_STATUS:-1}; ':''
+    prefix.push(...wslShellArguments(`${wslBridgeSetup(env)}${status}exec ${posixLine(tokens)}`,true))
     return prefix
 }
 

@@ -22,6 +22,19 @@ export const TREE_TEMPLATE = `
     </div>
     <div class="project-empty" *ngIf="!projects.length">{{'点击路径旁的 ↑ 保存当前目录' | arwTranslate}}</div>
 </div>
+<section class="ai-sessions" *ngIf="aiSessions.length" [attr.aria-label]="'AI 会话' | arwTranslate">
+  <button class="sessions-toggle" [attr.aria-expanded]="sessionsExpanded" (click)="sessionsExpanded=!sessionsExpanded">
+    <i class="fas" [class.fa-chevron-down]="sessionsExpanded" [class.fa-chevron-right]="!sessionsExpanded" aria-hidden="true"></i>
+    {{'AI 会话' | arwTranslate}} · {{aiSessions.length}}
+    <span class="needs-input" role="status"><ng-container *ngIf="waitingCount">{{waitingCount}} {{'待输入' | arwTranslate}}</ng-container></span>
+  </button>
+  <div class="session-list" *ngIf="sessionsExpanded">
+    <button *ngFor="let item of aiSessions" [title]="item.location" [attr.data-state]="item.state" (click)="focusAiSession(item)">
+      <span>#{{item.id}} {{item.agent}}</span><span class="session-location">{{item.workspace}}</span>
+      <span class="session-state">{{sessionLabels[item.state] | arwTranslate}}</span>
+    </button>
+  </div>
+</section>
 <div class="workspace-switch-notice" *ngIf="workspaceSwitchNotice" role="status">{{workspaceSwitchNotice}}</div>
 <div class="current-directory" [title]="selection?.workspace ? displayDirectory : workspaceLabel">
   <span *ngIf="!selection?.workspace" class="current-directory-label">{{connectionLabel}}</span>
@@ -158,6 +171,13 @@ export const TREE_TEMPLATE = `
 `;
 
 export const TREE_STYLES = scaleTypography(`
+.ai-sessions{flex:none;margin:0 10px 6px;border-bottom:1px solid var(--arw-border)}
+.ai-sessions button{display:flex;align-items:center;gap:8px;width:100%;padding:4px 6px;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer;white-space:nowrap}
+.ai-sessions button:hover{background:var(--arw-hover)}.ai-sessions button:focus-visible{outline:1px solid var(--arw-accent);outline-offset:-1px}
+.sessions-toggle i{font-size:10px}.session-list{max-height:20vh;overflow:auto}
+.session-list span{overflow:hidden;text-overflow:ellipsis}.session-location{flex:1;color:var(--arw-muted)}.session-state{flex:none;color:var(--arw-muted)}
+.needs-input,[data-state=blocked] .session-state{margin-left:auto;color:#d7b56a;font-weight:600}
+[data-state=working] .session-state{color:var(--arw-accent)}[data-state=error] .session-state{color:#ed8787}
 .workspace-switch-notice{flex:none;margin:0 10px 8px;padding:6px 8px;color:var(--arw-muted);font-size:10px;line-height:1.5;overflow-wrap:anywhere}
 .commit-sync{display:inline-block;margin-left:8px;padding:1px 5px;border:1px solid var(--arw-border);border-radius:3px;color:var(--arw-muted)}.commit-sync[data-sync=pushed],.commit-sync[data-sync=pulled],.commit-sync[data-sync=synced]{color:#7bc89a}.commit-sync[data-sync=unpushed],.commit-sync[data-sync=incoming]{color:#d7b56a}
 .error>span{flex:1;min-width:0;white-space:pre-wrap}.error>.dismiss-error{flex:none;align-self:flex-start;margin-left:auto;width:20px;height:20px;color:inherit}

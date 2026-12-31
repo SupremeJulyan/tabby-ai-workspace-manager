@@ -69,7 +69,10 @@ export function parseAiCommand (command: string): ParsedAiCommand {
 
 export function aiName (command: string): string {
     const executable = commandTokens(command.trim())[0]
-    if (!executable) return ''
+    return executable ? aiExecutableName(executable) : ''
+}
+
+export function aiExecutableName (executable:string):string {
     return basename(executable.replace(/\\/g, '/')).replace(/\.(exe|cmd|bat)$/i, '').toLowerCase()
 }
 

@@ -1,3 +1,4 @@
+import { aiExecutableName } from './ai-command'
 import { wslBridgeEnvironment } from './wsl-bridge'
 import { t } from '../shared/i18n'
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
@@ -23,7 +24,7 @@ const wrapped = new WeakSet<object>()
 
 /** Keep explicitly configured continuation commands; scope automatic recovery to the cwd. */
 export function resumeArguments(command:string,args:string[]):string[] {
-    const executable=basename(command.replace(/\\/g,'/')).replace(/\.(exe|cmd|bat)$/i,'').toLowerCase()
+    const executable=aiExecutableName(command)
     if(executable==='codex'){
         if(['resume','exec','fork','review'].includes(args[0]))return [...args]
         return ['resume','--last',...args]
