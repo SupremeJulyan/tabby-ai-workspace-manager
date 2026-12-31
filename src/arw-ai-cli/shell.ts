@@ -66,7 +66,7 @@ export function shellEnvironment (shell:AgentShell,applied:Record<string,string>
             result[name]=value
         }
     }
-    // Pi normally waits for an OSC 7501 handshake. Don't inject replies into a PTY.
+    // Pi can skip its OSC 7501 terminal handshake when this environment flag is set.
     if(applied.ARW_AGENT_COMMAND&&aiExecutableName(applied.ARW_AGENT_COMMAND)==='pi'&&!keys.has('pi_program_status')){
         result.PI_PROGRAM_STATUS=process.env.PI_PROGRAM_STATUS==='0'?'0':'1'
     }

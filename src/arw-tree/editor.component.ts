@@ -270,7 +270,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         this.sessionSubscription=this.registry?.aiSessions.changed.subscribe(()=>this.render())
     }
     get reviewSessions():AiSession[] {
-        return this.registry?.aiSessions.list.filter(item=>item.agent==='pi'&&['idle','done'].includes(item.state))??[]
+        return this.registry?.aiSessions.list.filter(item=>['idle','done'].includes(item.state))??[]
     }
     private reviewTaskText():string|undefined {
         if(!this.workspace||this.diffPatch===undefined)return

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Subject } from 'rxjs'
-import { AiSessions, piStatusReader } from '../src/arw-ai-cli/ai-sessions'
+import { AiSessions, geminiTitleReader, programStatusReader } from '../src/arw-ai-cli/ai-sessions'
 import { shellCommand, shellEnvironment } from '../src/arw-ai-cli/shell'
 import { collapsedAiPanes } from '../src/arw-ai-cli/collapsed-panes'
 import { revealAiPane } from '../src/shared/activate-workspace-panes'
@@ -21,22 +21,31 @@ function pane(command='pi',root='/project') {
         frontend:{supportsBracketedPaste:()=>true},sendInput:(data:string)=>{sent.push(data)}}
 }
 
-test('Pi OSC 7501 accepts fragmented and adjacent reports, not prompts, queries or foreign records',()=>{
-    const states:string[]=[],read=piStatusReader(state=>states.push(state))
+test('OSC 7501 accepts fragmented and adjacent reports, not prompts, queries or foreign records',()=>{
+    const states:string[]=[],queries:string[]=[],read=programStatusReader(state=>states.push(state),frame=>queries.push(frame))
     read('state=idle:app=pi'+osc('?')+osc('state=working:app=other')+osc('state=blocked:app=pi:msg='+'a'.repeat(3000)))
     read('\x1b]7501;state=idle:app=pi\x07'+working)
     for(const ch of blocked)read(ch)
-    read(osc('state=done:app=pi')+osc('state=error:app=pi:msg=ZXJy')+osc('state=clear'))
+    read(osc('state=done:app=codex')+osc('state=error:app=opencode:msg=ZXJy')+osc('state=clear'))
     assert.deepEqual(states,['idle','working','blocked','done','error','unknown'])
+    assert.deepEqual(queries,[osc('?')])
 })
 
-test('two Pi panes on one SSH workspace keep separate status through reattachment and PTY replacement',()=>{
+test('Gemini title icons report working, blocked and idle states',()=>{
+    const states:string[]=[],read=geminiTitleReader(state=>states.push(state))
+    read('\x1b]0;✋ Action Required\x07')
+    for(const ch of '\x1b]2;✦ Working\x1b\\')read(ch)
+    read('\x1b]0;◇ Ready\x07')
+    assert.deepEqual(states,['blocked','working','idle'])
+})
+
+test('mainstream panes on one SSH workspace keep separate status through reattachment and PTY replacement',()=>{
     const sessions=new AiSessions(),left=pane(),right=pane('/bin/pi'),other=pane('codex')
     const a=sessions.attach(left as any)!,b=sessions.attach(right as any)!,c=sessions.attach(other as any)!
     assert.notEqual(a.id,b.id)
     assert.equal(a.location,'alice@host · /project')
-    left.session.output$.next(working);right.session.output$.next(blocked);other.session.output$.next(working)
-    assert.deepEqual(sessions.list.map(item=>item.state),['working','blocked','unknown'])
+    left.session.output$.next(working);right.session.output$.next(blocked);other.session.output$.next(osc('state=working:app=codex'))
+    assert.deepEqual(sessions.list.map(item=>item.state),['working','blocked','working'])
     assert.equal(sessions.attach(right as any),b)
     assert.equal(b.state,'blocked')
     const replacement=pty()
@@ -53,15 +62,17 @@ test('two Pi panes on one SSH workspace keep separate status through reattachmen
     assert.equal(replacement.output$.observed,false)
 })
 
-test('review prompts are sent only to ready Pi panes and use bracketed paste for multiline text',()=>{
+test('review prompts are sent only to ready mainstream panes and use bracketed paste for multiline text',()=>{
     const sessions=new AiSessions(),ready=pane(),blockedPane=pane(),other=pane('codex')
     const a=sessions.attach(ready as any)!,b=sessions.attach(blockedPane as any)!,c=sessions.attach(other as any)!
     ready.session.output$.next(osc('state=idle:app=pi'))
     blockedPane.session.output$.next(blocked)
+    other.session.output$.next(osc('state=idle:app=codex'))
     assert.deepEqual(sessions.sendPrompt(a.id,'line 1\nline 2'),{ok:true})
     assert.deepEqual(ready.sent,['\x1b[200~line 1\nline 2\x1b[201~\r'])
     assert.equal(sessions.sendPrompt(b.id,'review').ok,false)
-    assert.equal(sessions.sendPrompt(c.id,'review').ok,false)
+    assert.deepEqual(sessions.sendPrompt(c.id,'review'),{ok:true})
+    assert.equal(other.sent.at(-1),'review\r')
     assert.equal(sessions.sendPrompt(999,'review').ok,false)
     ready.session.output$.next(osc('state=done:app=pi'))
     ready.frontend={supportsBracketedPaste:()=>false}
@@ -72,6 +83,18 @@ test('review prompts are sent only to ready Pi panes and use bracketed paste for
     ready.session.open=false;ready.session.closed$.next()
     assert.equal(sessions.sendPrompt(a.id,'review').ok,false)
     ready.destroyed$.next();blockedPane.destroyed$.next();other.destroyed$.next()
+})
+
+test('AI panes answer OSC 7501 support queries without echoing duplicate replies',()=>{
+    const sessions=new AiSessions(),terminal=pane('claude')
+    const item=sessions.attach(terminal as any)!
+    terminal.session.output$.next('\x1b]7501;?\x1b\\')
+    assert.deepEqual(terminal.sent,['\x1b]7501;?\x1b\\'])
+    terminal.session.output$.next('\x1b]7501;?\x1b\\')
+    assert.equal(terminal.sent.length,1)
+    terminal.session.output$.next(osc('state=blocked:app=claude:kind=permission'))
+    assert.equal(item.state,'blocked')
+    terminal.destroyed$.next()
 })
 
 test('Pi status is enabled per launch, respects opt-out and crosses the WSL shell boundary',()=>{

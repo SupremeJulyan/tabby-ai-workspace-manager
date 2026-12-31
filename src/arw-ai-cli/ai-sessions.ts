@@ -6,33 +6,95 @@ import { aiExecutableName } from './ai-command'
 import { t } from '../shared/i18n'
 
 type Terminal = BaseTerminalTabComponent<any>
-type PiState = 'idle'|'working'|'blocked'|'done'|'error'
+export type AgentState = 'idle'|'working'|'blocked'|'done'|'error'
 export interface AiSession {
     id:number
     terminal:Terminal
     agent:string
     workspace:string
     location:string
-    state:PiState|'unknown'
+    state:AgentState|'unknown'
 }
 
-/** Pi OSC 7501 root records. Keep only an unfinished frame, never decode the optional message. */
-export function piStatusReader(report:(state:AiSession['state'])=>void):(chunk:string)=>void {
-    const prefix='\x1b]7501;'
-    const frame=/\x1b\]7501;state=(?:clear|(idle|working|blocked|done|error):app=pi(?::kind=[a-z]{1,32})?(?::msg=[A-Za-z0-9+/=]{1,2732})?)(?:\x07|\x1b\\)/g
-    let partial=''
+const STATUS_PREFIX='\x1b]7501;'
+const TITLE_PREFIXES=['\x1b]0;','\x1b]2;']
+// Root records only. Child records carry an id and must not overwrite the pane summary.
+const STATUS_APPS=new Set(['pi','codex','opencode','claude','claude-code','gemini','copilot','cursor','grok'])
+
+function parseProgramStatus(body:string):AgentState|'unknown'|undefined {
+    const pairs=new Map<string,string>()
+    for(const part of body.split(':')){
+        const index=part.indexOf('=')
+        if(index>0)pairs.set(part.slice(0,index),part.slice(index+1))
+    }
+    const state=pairs.get('state')
+    if(state==='clear')return pairs.get('id')?undefined:'unknown'
+    if(!['idle','working','blocked','done','error'].includes(state??''))return undefined
+    if(pairs.get('id'))return undefined
+    if((pairs.get('msg')?.length??0)>2732)return undefined
+    const app=pairs.get('app')
+    if(!app||!STATUS_APPS.has(app))return undefined
+    return state as AgentState
+}
+
+/** Read OSC 7501 root records and answer support queries for any AI pane. */
+export function programStatusReader(report:(state:AiSession['state'])=>void,onQuery?:(frame:string)=>void):(chunk:string)=>void {
+    let buffer=''
     return chunk=>{
-        const data=partial+chunk
-        partial=''
-        let match:RegExpExecArray|null
-        while((match=frame.exec(data)))report(match[1] as PiState||'unknown')
-        // ST itself can straddle chunks. An embedded escape cancels the old record.
-        const end=data.endsWith('\x1b')?data.length-2:data.length-1
-        const start=data.lastIndexOf('\x1b',end)
-        if(start>=0&&data.length-start<=2800&&data.startsWith(prefix,start)&&!data.includes('\x07',start))partial=data.slice(start)
-        else {
-            const last=data.lastIndexOf('\x1b')
-            if(last>=0&&data.length-last<prefix.length&&prefix.startsWith(data.slice(last)))partial=data.slice(last)
+        buffer+=chunk
+        for(;;){
+            const start=buffer.indexOf(STATUS_PREFIX)
+            if(start<0){
+                buffer=buffer.slice(-(STATUS_PREFIX.length-1))
+                return
+            }
+            if(start>0)buffer=buffer.slice(start)
+            const bel=buffer.indexOf('\x07',STATUS_PREFIX.length)
+            const st=buffer.indexOf('\x1b\\',STATUS_PREFIX.length)
+            const end=bel<0?st:st<0?bel:Math.min(bel,st)
+            if(end<0){
+                if(buffer.length>4096)buffer=''
+                return
+            }
+            const terminatorLength=end===bel?1:2
+            const body=buffer.slice(STATUS_PREFIX.length,end)
+            const frame=buffer.slice(0,end+terminatorLength)
+            buffer=buffer.slice(end+terminatorLength)
+            if(body.startsWith('?')){onQuery?.(frame);continue}
+            const state=parseProgramStatus(body)
+            if(state)report(state)
+        }
+    }
+}
+export const piStatusReader=programStatusReader
+
+/** Gemini CLI reports Ready/Action Required/Working through its dynamic window title. */
+export function geminiTitleReader(report:(state:AiSession['state'])=>void):(chunk:string)=>void {
+    let buffer=''
+    return chunk=>{
+        buffer+=chunk
+        for(;;){
+            let start=-1,prefix=''
+            for(const candidate of TITLE_PREFIXES){
+                const index=buffer.indexOf(candidate)
+                if(index>=0&&(start<0||index<start)){start=index;prefix=candidate}
+            }
+            if(start<0){
+                buffer=buffer.slice(-(Math.max(...TITLE_PREFIXES.map(value=>value.length))-1))
+                return
+            }
+            if(start>0)buffer=buffer.slice(start)
+            const bel=buffer.indexOf('\x07',prefix.length)
+            const st=buffer.indexOf('\x1b\\',prefix.length)
+            const end=bel<0?st:st<0?bel:Math.min(bel,st)
+            if(end<0){
+                if(buffer.length>4096)buffer=''
+                return
+            }
+            const title=buffer.slice(prefix.length,end)
+            buffer=buffer.slice(end+(end===bel?1:2))
+            const state=title.includes('✋')?'blocked':title.includes('✦')?'working':title.includes('◇')?'idle':undefined
+            if(state)report(state)
         }
     }
 }
@@ -56,7 +118,7 @@ export class AiSessions {
             location:[host,workspace.root].filter(Boolean).join(' · ')}
         this.list.push(item)
         this.list.sort((a,b)=>a.location.localeCompare(b.location)||a.id-b.id)
-        const lifetime=agent==='pi'?this.watchPi(item):new Subscription()
+        const lifetime=this.watch(item)
         lifetime.add(terminal.destroyed$.subscribe(()=>{
             lifetime.unsubscribe()
             this.list.splice(this.list.indexOf(item),1)
@@ -66,11 +128,11 @@ export class AiSessions {
         return item
     }
 
-    /** Send only to a Pi pane that reported it is ready for input. Never retry or guess. */
+    /** Send only to a pane that reported it is ready for input. Never retry or guess. */
     sendPrompt(id:number,text:string):{ok:true}|{ok:false;error:string} {
         const item=this.list.find(entry=>entry.id===id)
         if(!item)return {ok:false,error:t('目标 AI 会话不存在')}
-        if(item.agent!=='pi'||!['idle','done'].includes(item.state))return {ok:false,error:t('目标 AI 会话当前不可接收输入')}
+        if(!['idle','done'].includes(item.state))return {ok:false,error:t('目标 AI 会话当前不可接收输入')}
         const session=item.terminal.session
         if(!session?.open)return {ok:false,error:t('目标 AI 会话当前不可接收输入')}
         const normalized=text.replace(/\r\n?/g,'\n')
@@ -83,7 +145,7 @@ export class AiSessions {
         return {ok:true}
     }
 
-    private watchPi(item:AiSession):Subscription {
+    private watch(item:AiSession):Subscription {
         const lifetime=new Subscription()
         const update=(state:AiSession['state'])=>{
             if(lifetime.closed||item.state===state)return
@@ -96,7 +158,15 @@ export class AiSessions {
             if(!session)return
             const connection=new Subscription(()=>update('unknown'))
             active=connection
-            connection.add(session.output$.subscribe(piStatusReader(update)))
+            let lastQuery='',lastQueryAt=0
+            const status=programStatusReader(update,frame=>{
+                const now=Date.now()
+                if(frame===lastQuery&&now-lastQueryAt<500)return
+                lastQuery=frame;lastQueryAt=now
+                try{item.terminal.sendInput(frame)}catch{}
+            })
+            const title=item.agent==='gemini'?geminiTitleReader(update):undefined
+            connection.add(session.output$.subscribe(chunk=>{status(chunk);title?.(chunk)}))
             connection.add(session.closed$.subscribe(()=>connection.unsubscribe()))
             connection.add(session.destroyed$.subscribe(()=>connection.unsubscribe()))
         }
