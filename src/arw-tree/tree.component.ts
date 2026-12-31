@@ -1134,6 +1134,10 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         this.render()
     }
     readonly sessionLabels={unknown:'未知',idle:'空闲',working:'工作中',blocked:'待输入',done:'已完成',error:'失败'}
+    readonly sessionIcons:Record<AiSession['state'],string>={
+        unknown:'fa-question-circle',idle:'fa-terminal',working:'fa-circle-notch',
+        blocked:'fa-hand-paper',done:'fa-check-circle',error:'fa-exclamation-triangle',
+    }
     get aiSessions():AiSession[]{return this.registry.aiSessions?.list??[]}
     get waitingCount():number{return this.aiSessions.filter(item=>item.state==='blocked').length}
     focusAiSession(item:AiSession):void {

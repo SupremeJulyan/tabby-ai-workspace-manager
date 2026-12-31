@@ -23,14 +23,16 @@ export const TREE_TEMPLATE = `
     <div class="project-empty" *ngIf="!projects.length">{{'点击路径旁的 ↑ 保存当前目录' | arwTranslate}}</div>
 </div>
 <section class="ai-sessions" *ngIf="aiSessions.length" [attr.aria-label]="'AI 会话' | arwTranslate">
-  <button class="sessions-toggle" [attr.aria-expanded]="sessionsExpanded" (click)="toggleSessions()">
-    <i class="fas" [class.fa-chevron-down]="sessionsExpanded" [class.fa-chevron-right]="!sessionsExpanded" aria-hidden="true"></i>
-    {{'AI 会话' | arwTranslate}} · {{aiSessions.length}}
-    <span class="needs-input" role="status"><ng-container *ngIf="waitingCount">{{waitingCount}} {{'待输入' | arwTranslate}}</ng-container></span>
+  <button class="brand sessions-toggle" [attr.aria-expanded]="sessionsExpanded" aria-controls="arw-session-list" (click)="toggleSessions()">
+    <i class="brand-chevron fas" [class.fa-chevron-down]="sessionsExpanded" [class.fa-chevron-right]="!sessionsExpanded" aria-hidden="true"></i>
+    <span class="brand-mark"><svg class="workspace-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4v-16a2 2 0 0 1 2-2Z"/><path d="m8 8 2.5 2.5L8 13m5 0h3.5"/></svg></span>
+    <span class="brand-title">{{'AI 会话' | arwTranslate}}</span><span class="section-count">{{aiSessions.length}}</span>
+    <span class="needs-input" role="status" *ngIf="waitingCount" [title]="'待输入' | arwTranslate" [attr.aria-label]="waitingCount+' '+('待输入' | arwTranslate)"><i class="fas fa-hand-paper" aria-hidden="true"></i>{{waitingCount}} <span>{{'待输入' | arwTranslate}}</span></span>
   </button>
-  <div class="session-list" *ngIf="sessionsExpanded">
+  <div id="arw-session-list" class="session-list" *ngIf="sessionsExpanded">
     <button *ngFor="let item of aiSessions" [title]="item.location" [attr.data-state]="item.state" (click)="focusAiSession(item)">
-      <span>#{{item.id}} {{item.agent}}</span><span class="session-location">{{item.workspace}}</span>
+      <i class="session-icon fas" [ngClass]="sessionIcons[item.state]" [class.spinning]="item.state==='working'" aria-hidden="true"></i>
+      <span class="session-agent">#{{item.id}} {{item.agent}}</span><span class="session-location">{{item.workspace}}</span>
       <span class="session-state">{{sessionLabels[item.state] | arwTranslate}}</span>
     </button>
   </div>
@@ -171,13 +173,19 @@ export const TREE_TEMPLATE = `
 `;
 
 export const TREE_STYLES = scaleTypography(`
-.ai-sessions{flex:none;margin:0 10px 6px;border-bottom:1px solid var(--arw-border)}
-.ai-sessions button{display:flex;align-items:center;gap:8px;width:100%;padding:4px 6px;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer;white-space:nowrap}
+.ai-sessions{container-type:inline-size;flex:none;margin:0 10px 6px;border-bottom:1px solid var(--arw-border)}
+.ai-sessions button{width:100%;white-space:nowrap}
 .ai-sessions button:hover{background:var(--arw-hover)}.ai-sessions button:focus-visible{outline:1px solid var(--arw-accent);outline-offset:-1px}
-.sessions-toggle i{font-size:10px}.session-list{max-height:20vh;overflow:auto}
-.session-list span{overflow:hidden;text-overflow:ellipsis}.session-location{flex:1;color:var(--arw-muted)}.session-state{flex:none;color:var(--arw-muted)}
-.needs-input,[data-state=blocked] .session-state{margin-left:auto;color:#d7b56a;font-weight:600}
-[data-state=working] .session-state{color:var(--arw-accent)}[data-state=error] .session-state{color:#ed8787}
+.brand.sessions-toggle{padding:4px 2px}.sessions-toggle .section-count{flex:none}
+.needs-input{margin-left:auto;display:flex;align-items:center;gap:4px;color:#d7b56a;font-size:10px}
+.session-list{max-height:20vh;overflow:auto;margin:0 0 6px 12px;border-left:1px solid var(--arw-border);padding-left:8px}
+.session-list button{--session-color:var(--arw-muted);display:flex;justify-content:flex-start;border:0;font-size:11px;text-align:left}
+.session-icon{flex:none;width:16px;text-align:center;color:var(--session-color)}
+.session-list span{overflow:hidden;text-overflow:ellipsis}.session-agent{max-width:55%}.session-location{flex:1;color:var(--arw-muted)}.session-state{flex:none;font-size:10px;color:var(--session-color)}
+.session-list [data-state=working]{--session-color:var(--arw-accent)}.session-list [data-state=blocked]{--session-color:#d7b56a}
+.session-list [data-state=done]{--session-color:#7bc89a}.session-list [data-state=error]{--session-color:#ec9b8c}
+@container (max-width:260px){.needs-input span{display:none}}
+@media(prefers-reduced-motion:reduce){.session-icon.spinning{animation:none}}
 .workspace-switch-notice{flex:none;margin:0 10px 8px;padding:6px 8px;color:var(--arw-muted);font-size:10px;line-height:1.5;overflow-wrap:anywhere}
 .commit-sync{display:inline-block;margin-left:8px;padding:1px 5px;border:1px solid var(--arw-border);border-radius:3px;color:var(--arw-muted)}.commit-sync[data-sync=pushed],.commit-sync[data-sync=pulled],.commit-sync[data-sync=synced]{color:#7bc89a}.commit-sync[data-sync=unpushed],.commit-sync[data-sync=incoming]{color:#d7b56a}
 .error>span{flex:1;min-width:0;white-space:pre-wrap}.error>.dismiss-error{flex:none;align-self:flex-start;margin-left:auto;width:20px;height:20px;color:inherit}

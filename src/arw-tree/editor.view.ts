@@ -33,13 +33,15 @@ ${TEXT_SEARCH_TEMPLATE}
   <pre class="diff-description" *ngIf="diffDescription">{{diffDescription}}</pre>
   <div class="diff-toolbar"><span class="comparison-label">{{diffLabel || (diffStaged ? ('HEAD → 暂存区' | arwTranslate) : ('暂存区 → 工作区' | arwTranslate))}}</span><span class="diff-added">+{{diff.added}}</span><span class="diff-removed">−{{diff.removed}}</span><span class="toolbar-spacer"></span>
     <div class="view-switch" role="group" [attr.aria-label]="'差异显示方式' | arwTranslate"><button (click)="diffMode='split'" [class.selected]="diffMode==='split'" [attr.aria-pressed]="diffMode==='split'">{{ '并排' | arwTranslate }}</button><button (click)="diffMode='unified'" [class.selected]="diffMode==='unified'" [attr.aria-pressed]="diffMode==='unified'">{{ '统一' | arwTranslate }}</button></div>
+    <div class="review-group">
     <input class="review-note" [(ngModel)]="reviewNote" [placeholder]="'审查说明（可选）' | arwTranslate" [attr.aria-label]="'审查说明' | arwTranslate"/>
-    <button type="button" (click)="copyReviewTask()">{{ '复制审查任务' | arwTranslate }}</button>
-    <ng-container *ngIf="reviewSessions.length">
+    <button type="button" class="review-action" (click)="copyReviewTask()"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>{{ '复制审查任务' | arwTranslate }}</button>
+    </div>
+    <div class="review-group" *ngIf="reviewSessions.length">
       <select [(ngModel)]="reviewTarget" [attr.aria-label]="'选择 AI 会话' | arwTranslate"><option value="">{{ '粘贴到 AI 会话' | arwTranslate }}</option><option *ngFor="let session of reviewSessions" [value]="session.id">#{{session.id}} {{session.agent}} · {{session.workspace}}</option></select>
-      <button type="button" [disabled]="!reviewTarget" (click)="$event.stopPropagation(); pasteReviewTask()" [title]="'粘贴到光标处，不自动提交' | arwTranslate">{{ '粘贴' | arwTranslate }}</button>
-    </ng-container>
-    <button (click)="previousHunk()" [disabled]="!diff.hunks.length" [attr.aria-label]="'上一个差异' | arwTranslate" [title]="'上一个差异' | arwTranslate">↑</button><span class="hunk-position">{{activeHunk === -1 ? ('全部' | arwTranslate) : (activeHunk+1)}} / {{diff.hunks.length}}</span><button (click)="nextHunk()" [disabled]="!diff.hunks.length" [attr.aria-label]="'下一个差异' | arwTranslate" [title]="'下一个差异' | arwTranslate">↓</button><button *ngIf="activeHunk>=0" (click)="activeHunk=-1">{{ '显示全部' | arwTranslate }}</button>
+      <button type="button" class="review-action" [disabled]="!reviewTarget" (click)="$event.stopPropagation(); pasteReviewTask()" [title]="'粘贴到光标处，不自动提交' | arwTranslate"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M8 12h8m-8 4h5"/></svg>{{ '粘贴' | arwTranslate }}</button>
+    </div>
+    <div class="hunk-navigation"><button (click)="previousHunk()" [disabled]="!diff.hunks.length" [attr.aria-label]="'上一个差异' | arwTranslate" [title]="'上一个差异' | arwTranslate">↑</button><span class="hunk-position">{{activeHunk === -1 ? ('全部' | arwTranslate) : (activeHunk+1)}} / {{diff.hunks.length}}</span><button (click)="nextHunk()" [disabled]="!diff.hunks.length" [attr.aria-label]="'下一个差异' | arwTranslate" [title]="'下一个差异' | arwTranslate">↓</button></div><button *ngIf="activeHunk>=0" (click)="activeHunk=-1">{{ '显示全部' | arwTranslate }}</button>
   </div>
   <div class="diff-scroll" tabindex="0" [attr.aria-label]="'文件差异' | arwTranslate">
     <div class="diff-metadata" *ngFor="let detail of diff.metadata">{{detail}}</div>
@@ -82,6 +84,10 @@ ${TEXT_SEARCH_TEMPLATE}
 
 export const EDITOR_STYLES = scaleTypography(`
 ${TEXT_SEARCH_STYLES}
+.review-group,.hunk-navigation{display:flex;align-items:center;gap:inherit;white-space:nowrap}
+.review-group{flex:1 1 22em;min-width:0}.review-group select{flex:1;min-width:0}
+.review-action{display:inline-flex;align-items:center;gap:5px}
+.review-action svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .preview-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.preview-note{opacity:.75;padding:6px 0}.csv-scroll{flex:1;min-height:0;overflow:auto}.csv-scroll table{border-collapse:collapse}.csv-scroll th,.csv-scroll td{border:1px solid var(--diff-border);padding:4px 8px;white-space:pre-wrap}.csv-scroll thead{position:sticky;top:0;background:var(--theme-bg,#202124)}
 .editor-surface{flex:1;min-height:0;min-width:0;border:1px solid var(--diff-border);border-radius:5px;overflow:hidden}
 .editor-surface:focus-within{border-color:#73a9ed}
