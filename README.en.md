@@ -30,7 +30,7 @@ For a positional argument starting with a hyphen, quote the separator in PowerSh
 
 1. Open a local or WSL terminal, or connect over SSH; the sidebar shows its workspace.
 2. Browse to your project and click **↑** next to the path to save it as a workspace. Local, WSL, and SSH workspaces can all be added to AI workspaces.
-3. Codex and Claude are provided by default, with their corresponding maximum-permission flags in both startup and recovery commands. The first entry is the default AI for workspaces. Choose a shared launch shell and modify or add entries in **Tabby Settings → AI Workspace Manager**; each AI has a startup command, recovery command, and proxy, and commands may use a PATH name or full path with arguments. A custom AI from the legacy configuration is retained as the first entry.
+3. Codex and Claude are provided by default, with their corresponding maximum-permission flags in both startup and recovery commands. The first entry is the default AI for workspaces. Choose a shared launch shell and modify or add entries in **Tabby Settings → AI Workspace Manager**. When adding an AI, choose a preset for Codex, Claude Code, Gemini CLI, OpenCode, GitHub Copilot CLI, or Pi, or start from a blank custom entry. Presets fill in maximum-permission arguments and can be edited before saving. Each AI has a startup command, recovery command, and proxy, and commands may use a PATH name or full path with arguments. A custom AI from the legacy configuration is retained as the first entry.
 4. Select a saved workspace to choose an AI. Workspaces without an explicit choice use the first configured AI; explicit choices are saved per workspace. Click **AI** to launch it, automatically associated with the correct workspace location.
 
 Install and sign in to the AI CLI in the environment that runs it (local or the selected shell/WSL); the SSH host does not need an AI CLI. Remote AI terminals run locally and use ARW to access their bound remote workspace, with no manual workspace prompt or remote-path setup.
@@ -84,10 +84,10 @@ Remote image and PDF previews require SFTP.
 
 ## AI terminals
 
-- Configure multiple AI startup commands, recovery commands, and HTTP/HTTPS proxies. AI names are parsed from binary filenames, and each workspace remembers its selected AI.
+- Configure multiple AI startup commands, recovery commands, and HTTP/HTTPS proxies. Add presets for mainstream agent CLIs; AI names are parsed from binary filenames, and each workspace remembers its selected AI.
 - Open up to 9 AI terminals at a time, with collapse, restore, and close controls in the same tab.
 - **AI sessions** lists AI terminals by workspace across the current window. Each number matches a pane header. Click a row to reveal that pane, even if collapsed or stacked. The pending input count stays visible when the list is collapsed.
-- For Pi 1.1.0 or later, add `pi` as a launch command in AI settings and select it. The plugin enables Pi's OSC 7501 reports for Working, Needs input, Idle, Done, and Failed. Needs input reflects dialogs or sign-in requests reported by Pi, not analysis of chat text. Other CLIs, missing reports, or `PI_PROGRAM_STATUS=0` show Unknown.
+- For Pi 1.1.0 or later, select the Pi preset in AI settings (or add `pi` as a launch command) and select it. The plugin enables Pi's OSC 7501 reports for Working, Needs input, Idle, Done, and Failed. Needs input reflects dialogs or sign-in requests reported by Pi, not analysis of chat text. Other CLIs, missing reports, or `PI_PROGRAM_STATUS=0` show Unknown.
 - Keep each AI terminal associated with its workspace when switching the sidebar.
 - Local and WSL AI terminals start at the selected workspace path. SSH AI terminals run locally and use ARW to bind to and access the selected remote directory. No extra local workspace prompt or remote AI CLI installation is needed; install and sign in to the AI CLI in the environment that launches it.
 - Continue previous sessions with Tabby's tab recovery and AI CLI recovery arguments.

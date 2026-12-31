@@ -739,6 +739,14 @@ test('ARW settings persist multiple startup, recovery, and proxy commands',async
     settings.agents[0].proxyUrl=' http://127.0.0.1:7897 '
     settings.agents[0].resumeCommand=' "/opt/Codex CLI/codex" resume --last --model recovery-model '
     settings.agents[0].command=' "/opt/Codex CLI/codex" --no-daemon '
+    const settingsComponent=plugin.default.ngModule.declarations.find(entry=>entry.component?.selector==='arw-settings')
+    assert.match(settingsComponent.component.template,/\[\(ngModel\)\]="selectedPreset"/)
+    assert.match(settingsComponent.component.template,/addAi\(selectedPreset\)/)
+    assert.deepEqual(JSON.parse(JSON.stringify(settings.aiPresets.map(preset=>preset.id))),['codex','claude','gemini','opencode','copilot','pi'])
+    settings.addAi('gemini')
+    assert.equal(settings.agents.at(-1).command,'gemini --approval-mode=yolo')
+    assert.equal(settings.agents.at(-1).resumeCommand,'gemini --resume latest --approval-mode=yolo')
+    settings.removeAi(settings.agents.length-1)
     settings.addAi()
     settings.agents[1].command='claude --continue'
     await settings.save()
