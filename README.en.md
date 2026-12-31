@@ -92,9 +92,9 @@ Remote image and PDF previews require SFTP.
 - Local and WSL AI terminals start at the selected workspace path. SSH AI terminals run locally and use ARW to bind to and access the selected remote directory. No extra local workspace prompt or remote AI CLI installation is needed; install and sign in to the AI CLI in the environment that launches it.
 - Continue previous sessions with Tabby's tab recovery and AI CLI recovery arguments.
 - Browse and edit workspace files, search content, execute commands, and operate Git through ARW.
-- View ARW operations, status, and errors in **AI Activity**, and retry forwarding after a remote connection failure.
+- View ARW operations, status, and errors in **Remote operations**, and retry forwarding after a remote connection failure.
 - Click the stop icon beside **Running** to stop that call. The CLI returns exit code `130` and error code `ARW_ABORTED`. Completed changes remain in place. Terminal mode sends Ctrl+C. SSH workspaces use `setsid` to stop the command's process group. Check for remaining processes if `setsid` is unavailable or a process detached from the group.
-- Filter **AI Activity** by **With diff** to compare a snapshot with the current file. Restore checks for further edits after `write` or `edit` and refuses to replace a recreated path after deletion. Snapshot actions require the original forwarding session.
+- Filter **Remote operations** by **With diff** to compare a snapshot with the current file. Restore checks for further edits after `write` or `edit` and refuses to replace a recreated path after deletion. Snapshot actions require the original forwarding session.
 - At a local or SSH shell prompt, click the terminal button next to the workspace heading. This hides the workspace list. Click **AI** to start an assistant. Running `arw exec "pwd"` in that pane sends the command directly to the original shell, retaining its current directory and environment. Turning the mode off restores the list and revokes the terminal connection. Check the result when `completionKnown: false` appears because interactive shells do not reliably report exit codes.
 
 ## ARW CLI

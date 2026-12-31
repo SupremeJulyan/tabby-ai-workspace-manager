@@ -2188,10 +2188,11 @@ test('Git status waits for the active inspector scan instead of returning partia
     }finally{releaseInspector();tree.ngOnDestroy();await pending;await rm(root,{recursive:true,force:true})}
 })
 
-test('AI activity is a sibling tab with stable expandable entries and category/status filters',async()=>{
+test('remote operations is a sibling tab with stable expandable entries and category/status filters',async()=>{
     const {BehaviorSubject}=await import('rxjs')
     const plugin=load(),template=plugin.TreeComponent.component.template
     assert.match(template,/setMode\('activity'\)/)
+    assert.match(template,/远程操作/)
     assert.match(template,/trackBy: trackActivity/)
     assert.doesNotMatch(template,/\[innerHTML\]/)
     assert.ok(template.indexOf("setMode('activity')")<template.indexOf('<ng-container *ngIf="selection?.workspace'))

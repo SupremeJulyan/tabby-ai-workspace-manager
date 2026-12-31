@@ -747,7 +747,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     async clearActivities (): Promise<void> {
         const scopes=this.currentActivityScopes
         if (!scopes.size) return
-        const confirmation = await this.platform.showMessageBox({type:'warning', message:t('清空当前标签页已完成的 AI 活动？执行中的活动和安全审计日志会保留。'), buttons:[t('取消'),t('清空')], defaultId:0, cancelId:0})
+        const confirmation = await this.platform.showMessageBox({type:'warning', message:t('清空当前标签页已完成的远程操作？执行中的操作和安全审计日志会保留。'), buttons:[t('取消'),t('清空')], defaultId:0, cancelId:0})
         if (confirmation.response === 1) { for(const scope of scopes)agentActivity.clear(scope); this.rememberIfTabbed() }
     }
     nodes: TreeNode[] = []

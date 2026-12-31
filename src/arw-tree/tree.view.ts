@@ -67,19 +67,19 @@ export const TREE_TEMPLATE = `
   <nav class="view-tabs" [attr.aria-label]="'工作区视图' | arwTranslate">
     <button [class.selected]="mode==='files'" (click)="setMode('files')"><i class="far fa-folder"></i> {{ '文件' | arwTranslate }}</button>
     <button [class.selected]="mode==='git'" [disabled]="!selection?.workspace" (click)="showGit()"><i class="fas fa-code-branch"></i> Git <span class="count" *ngIf="changeCount">{{changeCount}}</span></button>
-    <button *ngIf="isRemote" [class.selected]="mode==='activity'" (click)="setMode('activity')"><i class="fas fa-robot"></i> {{ 'AI 活动' | arwTranslate }} <span class="count" *ngIf="runningActivities">{{runningActivities}}</span></button>
+    <button *ngIf="isRemote" [class.selected]="mode==='activity'" (click)="setMode('activity')"><i class="fas fa-robot"></i> {{ '远程操作' | arwTranslate }} <span class="count" *ngIf="runningActivities">{{runningActivities}}</span></button>
   </nav>
 <ng-container *ngIf="selection?.workspace || mode==='activity'; else noWorkspace">
   <div class="search-box" *ngIf="mode!=='activity'"><i class="fas fa-search"></i><input [ngModel]="filterText" (ngModelChange)="updateFilter($event)" [placeholder]="'筛选已加载的文件…' | arwTranslate" [attr.aria-label]="'筛选文件' | arwTranslate"><button *ngIf="filterText" class="icon-button" (click)="updateFilter('')" [attr.aria-label]="'清除筛选' | arwTranslate"><i class="fas fa-times"></i></button><button *ngIf="mode==='files'" class="icon-button" (click)="refreshCurrentView()" [disabled]="loading || fileActionBusy" [title]="'刷新文件列表和已打开的文件' | arwTranslate" [attr.aria-label]="'刷新文件列表和已打开的文件' | arwTranslate"><i class="fas fa-sync-alt" [class.spinning]="manualRefreshing"></i></button></div>
   <div class="browser-area activity-panel" *ngIf="isRemote && mode==='activity'">
-    <div class="activity-overview"><strong>{{runningActivities ? ('AI 正在操作远程工作区' | arwTranslate) : ('AI 活动' | arwTranslate)}}</strong><span>{{ '当前标签页 · 最近 200 条' | arwTranslate }}</span></div>
+    <div class="activity-overview"><strong>{{runningActivities ? ('正在操作远程工作区' | arwTranslate) : ('远程操作' | arwTranslate)}}</strong><span>{{ '当前标签页 · 最近 200 条' | arwTranslate }}</span></div>
     <div class="activity-controls">
       <select [ngModel]="activityCategory" (ngModelChange)="setActivityCategory($event)" [attr.aria-label]="'按操作类型筛选' | arwTranslate"><option value="all">{{ '全部类型' | arwTranslate }}</option><option value="read">{{ '读取 / 查询' | arwTranslate }}</option><option value="diff">{{ '可查看差异' | arwTranslate }}</option><option value="write">{{ '修改' | arwTranslate }}</option><option value="command">{{ '命令' | arwTranslate }}</option></select>
       <select [ngModel]="activityStatus" (ngModelChange)="setActivityStatus($event)" [attr.aria-label]="'按执行状态筛选' | arwTranslate"><option value="all">{{ '全部状态' | arwTranslate }}</option><option value="running">{{ '执行中' | arwTranslate }}</option><option value="aborted">{{ '已中止' | arwTranslate }}</option><option value="success">{{ '成功' | arwTranslate }}</option><option value="error">{{ '失败 / 拦截' | arwTranslate }}</option></select>
-      <button class="icon-button" (click)="clearActivities()" [title]="'清空已完成活动，保留安全审计日志' | arwTranslate" [attr.aria-label]="'清空已完成活动' | arwTranslate"><i class="fas fa-trash-alt"></i></button>
+      <button class="icon-button" (click)="clearActivities()" [title]="'清空已完成操作，保留安全审计日志' | arwTranslate" [attr.aria-label]="'清空已完成操作' | arwTranslate"><i class="fas fa-trash-alt"></i></button>
     </div>
-    <div class="tree activity-timeline" [attr.aria-label]="'AI 远程操作时间线' | arwTranslate" aria-live="polite">
-      <div class="empty-state compact" *ngIf="!visibleActivities.length"><i class="fas fa-robot"></i><span>{{activities.length ? ('当前筛选条件下没有活动' | arwTranslate) : ('暂无 AI 远程操作' | arwTranslate)}}</span><small>{{ '通过 arw 转发的读取、修改和命令会自动显示；不包含 AI 对话和本地命令。' | arwTranslate }}</small></div>
+    <div class="tree activity-timeline" [attr.aria-label]="'远程操作时间线' | arwTranslate" aria-live="polite">
+      <div class="empty-state compact" *ngIf="!visibleActivities.length"><i class="fas fa-robot"></i><span>{{activities.length ? ('当前筛选条件下没有操作' | arwTranslate) : ('暂无远程操作' | arwTranslate)}}</span><small>{{ '通过 arw 转发的读取、修改和命令会自动显示；不包含 AI 对话和本地命令。' | arwTranslate }}</small></div>
       <details #activityEntry class="activity-entry" *ngFor="let activity of visibleActivities; trackBy: trackActivity" [attr.data-status]="activity.status">
         <summary>
           <span class="activity-dot" [class.spinning]="activity.status==='running'"><i class="fas" [class.fa-circle-notch]="activity.status==='running'" [class.fa-circle]="activity.status!=='running'"></i></span>
@@ -92,7 +92,7 @@ export const TREE_TEMPLATE = `
           <span *ngIf="activity.snapshotExpired && !activity.restored">{{ '快照已失效' | arwTranslate }}</span>
           <span class="activity-state">{{activityState(activity)}}</span>
           <button *ngIf="activity.status==='running' && activity.abort" type="button" class="icon-button activity-stop"
-            [title]="'中止此活动' | arwTranslate" [attr.aria-label]="'中止此活动' | arwTranslate"
+            [title]="'中止此操作' | arwTranslate" [attr.aria-label]="'中止此操作' | arwTranslate"
             (click)="$event.preventDefault(); $event.stopPropagation(); activity.abort?.()"><i class="fas fa-stop" aria-hidden="true"></i></button>
         </summary>
         <div class="activity-detail"><div>{{activity.startedAt | date:'HH:mm:ss'}}<span *ngIf="activity.durationMs !== undefined"> · {{activity.durationMs}} ms</span></div><div>{{activity.host}} · {{activity.root}}</div><div>{{ '工作区：' | arwTranslate }}{{activity.workspaceId}}</div><div>{{ '工具：' | arwTranslate }}{{activity.operation}}</div><pre *ngIf="activity.command || activity.path">{{activity.command || activity.path}}</pre><div *ngIf="activity.exitCode !== undefined">{{ '退出码：' | arwTranslate }}{{activity.exitCode}}</div><pre class="activity-error" *ngIf="activity.error">{{activity.error}}</pre></div>
