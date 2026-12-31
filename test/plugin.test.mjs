@@ -1676,6 +1676,11 @@ test('Pi session list targets the blocked SSH pane and clears its badge on close
         first.session.output$.next('\x1b]7501;state=working:app=pi\x07')
         second.session.output$.next('\x1b]7501;state=blocked:app=pi:kind=permission\x07')
         assert.equal(tree.waitingCount,1)
+        const renders=[]
+        tree.viewReady=true
+        tree.changeDetector={detectChanges:()=>renders.push(tree.sessionsExpanded)}
+        tree.toggleSessions();tree.toggleSessions()
+        assert.deepEqual(renders,[false,true])
         const target=tree.aiSessions.find(item=>item.state==='blocked')
         tree.focusAiSession(target)
         assert.equal(app.activeTab,split);assert.equal(focused,second)
@@ -1683,6 +1688,23 @@ test('Pi session list targets the blocked SSH pane and clears its badge on close
         assert.equal(tree.waitingCount,0);assert.equal(tree.aiSessions.length,1)
         focused=first;tree.focusAiSession(target);assert.equal(focused,first)
     }finally{first.destroyed$.next();second.destroyed$.next();tree.ngOnDestroy();decorator.ngOnDestroy()}
+})
+
+test('Diff clears a review target when it becomes unavailable and never silently reselects it',()=>{
+    const {Subject}=require('rxjs'),plugin=load()
+    const target={id:2,state:'idle'},aiSessions={list:[{id:1,state:'idle'},target],changed:new Subject()}
+    const editor=new plugin.EditorComponent({get:()=>({aiSessions})})
+    try{
+        editor.reviewTarget='2'
+        target.state='done';aiSessions.changed.next()
+        assert.equal(editor.reviewTarget,'2')
+        target.state='blocked';aiSessions.changed.next()
+        assert.equal(editor.reviewTarget,'')
+        target.state='idle';aiSessions.changed.next()
+        assert.equal(editor.reviewTarget,'')
+        editor.reviewTarget='2';aiSessions.list.pop();aiSessions.changed.next()
+        assert.equal(editor.reviewTarget,'')
+    }finally{editor.ngOnDestroy()}
 })
 
 test('remote AI binding survives decorator remounts, focus and placeholder cwd reports',async()=>{

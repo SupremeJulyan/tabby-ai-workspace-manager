@@ -128,7 +128,7 @@ export class AiSessions {
         return item
     }
 
-    /** Send only to a pane that reported it is ready for input. Never retry or guess. */
+    /** Idle does not mean the input buffer is empty. Paste without submitting any draft. */
     sendPrompt(id:number,text:string):{ok:true}|{ok:false;error:string} {
         const item=this.list.find(entry=>entry.id===id)
         if(!item)return {ok:false,error:t('目标 AI 会话不存在')}
@@ -137,10 +137,12 @@ export class AiSessions {
         if(!session?.open)return {ok:false,error:t('目标 AI 会话当前不可接收输入')}
         const normalized=text.replace(/\r\n?/g,'\n')
         if(!normalized.trim())return {ok:false,error:t('审查任务为空')}
-        if(/[\x00-\x08\x0b-\x1f\x7f]/.test(normalized))return {ok:false,error:t('审查任务包含终端控制字符，无法发送')}
+        if(/[\x00-\x08\x0b-\x1f\x7f]/.test(normalized))return {ok:false,error:t('审查任务包含终端控制字符，无法粘贴')}
         if(normalized.includes('\n')&&!item.terminal.frontend?.supportsBracketedPaste())return {ok:false,error:t('目标终端不支持多行粘贴')}
-        const input=normalized.includes('\n')?`\x1b[200~${normalized}\x1b[201~`:normalized
-        try{item.terminal.sendInput(input+'\r')}
+        // ConPTY can encode LF as Ctrl+Enter in keyboard protocol mode. Paste CR instead.
+        const pasted=process.platform==='win32'?normalized.replace(/\n/g,'\r'):normalized
+        const input=normalized.includes('\n')?`\x1b[200~${pasted}\x1b[201~`:pasted
+        try{item.terminal.sendInput(input)}
         catch(error){return {ok:false,error:String(error)}}
         return {ok:true}
     }

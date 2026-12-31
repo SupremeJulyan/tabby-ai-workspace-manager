@@ -23,7 +23,7 @@ export const TREE_TEMPLATE = `
     <div class="project-empty" *ngIf="!projects.length">{{'点击路径旁的 ↑ 保存当前目录' | arwTranslate}}</div>
 </div>
 <section class="ai-sessions" *ngIf="aiSessions.length" [attr.aria-label]="'AI 会话' | arwTranslate">
-  <button class="sessions-toggle" [attr.aria-expanded]="sessionsExpanded" (click)="sessionsExpanded=!sessionsExpanded">
+  <button class="sessions-toggle" [attr.aria-expanded]="sessionsExpanded" (click)="toggleSessions()">
     <i class="fas" [class.fa-chevron-down]="sessionsExpanded" [class.fa-chevron-right]="!sessionsExpanded" aria-hidden="true"></i>
     {{'AI 会话' | arwTranslate}} · {{aiSessions.length}}
     <span class="needs-input" role="status"><ng-container *ngIf="waitingCount">{{waitingCount}} {{'待输入' | arwTranslate}}</ng-container></span>

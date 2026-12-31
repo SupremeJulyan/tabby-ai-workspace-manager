@@ -62,23 +62,24 @@ test('mainstream panes on one SSH workspace keep separate status through reattac
     assert.equal(replacement.output$.observed,false)
 })
 
-test('review prompts are sent only to ready mainstream panes and use bracketed paste for multiline text',()=>{
+test('review prompts paste only into ready panes without pressing Enter on an existing draft',()=>{
     const sessions=new AiSessions(),ready=pane(),blockedPane=pane(),other=pane('codex')
     const a=sessions.attach(ready as any)!,b=sessions.attach(blockedPane as any)!,c=sessions.attach(other as any)!
     ready.session.output$.next(osc('state=idle:app=pi'))
     blockedPane.session.output$.next(blocked)
     other.session.output$.next(osc('state=idle:app=codex'))
-    assert.deepEqual(sessions.sendPrompt(a.id,'line 1\nline 2'),{ok:true})
-    assert.deepEqual(ready.sent,['\x1b[200~line 1\nline 2\x1b[201~\r'])
+    assert.deepEqual(sessions.sendPrompt(a.id,'line 1\nline 2\r\nline 3\r中文'),{ok:true})
+    const newline=process.platform==='win32'?'\r':'\n'
+    assert.deepEqual(ready.sent,[`\x1b[200~line 1${newline}line 2${newline}line 3${newline}中文\x1b[201~`])
     assert.equal(sessions.sendPrompt(b.id,'review').ok,false)
     assert.deepEqual(sessions.sendPrompt(c.id,'review'),{ok:true})
-    assert.equal(other.sent.at(-1),'review\r')
+    assert.equal(other.sent.at(-1),'review')
     assert.equal(sessions.sendPrompt(999,'review').ok,false)
     ready.session.output$.next(osc('state=done:app=pi'))
     ready.frontend={supportsBracketedPaste:()=>false}
     assert.equal(sessions.sendPrompt(a.id,'line 1\nline 2').ok,false)
     assert.deepEqual(sessions.sendPrompt(a.id,'single line'),{ok:true})
-    assert.equal(ready.sent.at(-1),'single line\r')
+    assert.equal(ready.sent.at(-1),'single line')
     assert.equal(sessions.sendPrompt(a.id,'bad\x1b[2J').ok,false)
     ready.session.open=false;ready.session.closed$.next()
     assert.equal(sessions.sendPrompt(a.id,'review').ok,false)

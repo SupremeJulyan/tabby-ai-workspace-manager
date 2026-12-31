@@ -37,7 +37,7 @@ import { previewKind } from './preview/model'
 import { ArwEditorComponent } from './editor.component'
 import { refreshOpenedWorkspaceFiles } from '../services/opened-files.service'
 import { workspaceNames } from '../shared/workspace-name'
-import { activateWorkspacePanes, revealAiPane } from '../shared/activate-workspace-panes'
+import { activateWorkspacePanes, focusAiPane } from '../shared/activate-workspace-panes'
 import type { AiSession } from '../arw-ai-cli/ai-sessions'
 import { selectPaneWorkspace, setWorkspaceAiPanesSuppressed, workspaceTerminalId } from '../shared/workspace-pane-visibility'
 import { tileWorkspacePanes } from '../arw-ai-cli/tiling'
@@ -1129,14 +1129,16 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         // Remote forwarding is acquired by AI terminals, not by browsing a workspace.
     }
     sessionsExpanded=true
+    toggleSessions():void {
+        this.sessionsExpanded=!this.sessionsExpanded
+        this.render()
+    }
     readonly sessionLabels={unknown:'未知',idle:'空闲',working:'工作中',blocked:'待输入',done:'已完成',error:'失败'}
     get aiSessions():AiSession[]{return this.registry.aiSessions?.list??[]}
     get waitingCount():number{return this.aiSessions.filter(item=>item.state==='blocked').length}
     focusAiSession(item:AiSession):void {
         if(!this.aiSessions.includes(item))return
-        const tab=item.terminal,split=this.app.getParentTab(tab)
-        if(split?.getAllTabs().includes(tab))revealAiPane(this.app,split,tab)
-        else if(this.app.tabs.includes(tab))this.app.selectTab(tab)
+        focusAiPane(this.app,item.terminal)
     }
     get aiAgents (): ReturnType<typeof configuredAiCommands> {
         return configuredAiCommands(this.config?.store.omw)

@@ -36,8 +36,8 @@ ${TEXT_SEARCH_TEMPLATE}
     <input class="review-note" [(ngModel)]="reviewNote" [placeholder]="'审查说明（可选）' | arwTranslate" [attr.aria-label]="'审查说明' | arwTranslate"/>
     <button type="button" (click)="copyReviewTask()">{{ '复制审查任务' | arwTranslate }}</button>
     <ng-container *ngIf="reviewSessions.length">
-      <select [(ngModel)]="reviewTarget" [attr.aria-label]="'选择 AI 会话' | arwTranslate"><option value="">{{ '发送到 AI 会话' | arwTranslate }}</option><option *ngFor="let session of reviewSessions" [value]="session.id">#{{session.id}} {{session.agent}} · {{session.workspace}}</option></select>
-      <button type="button" [disabled]="!reviewTarget" (click)="sendReviewTask()">{{ '发送' | arwTranslate }}</button>
+      <select [(ngModel)]="reviewTarget" [attr.aria-label]="'选择 AI 会话' | arwTranslate"><option value="">{{ '粘贴到 AI 会话' | arwTranslate }}</option><option *ngFor="let session of reviewSessions" [value]="session.id">#{{session.id}} {{session.agent}} · {{session.workspace}}</option></select>
+      <button type="button" [disabled]="!reviewTarget" (click)="$event.stopPropagation(); pasteReviewTask()" [title]="'粘贴到光标处，不自动提交' | arwTranslate">{{ '粘贴' | arwTranslate }}</button>
     </ng-container>
     <button (click)="previousHunk()" [disabled]="!diff.hunks.length" [attr.aria-label]="'上一个差异' | arwTranslate" [title]="'上一个差异' | arwTranslate">↑</button><span class="hunk-position">{{activeHunk === -1 ? ('全部' | arwTranslate) : (activeHunk+1)}} / {{diff.hunks.length}}</span><button (click)="nextHunk()" [disabled]="!diff.hunks.length" [attr.aria-label]="'下一个差异' | arwTranslate" [title]="'下一个差异' | arwTranslate">↓</button><button *ngIf="activeHunk>=0" (click)="activeHunk=-1">{{ '显示全部' | arwTranslate }}</button>
   </div>

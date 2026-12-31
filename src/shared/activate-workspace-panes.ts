@@ -6,6 +6,12 @@ import { selectedStackedPane, selectStackedPane, stackedHiddenPanes } from './pa
 import { collapsedAiPanes, orderedAiPanes, orderedFilePanes } from '../arw-ai-cli/collapsed-panes'
 import { tileWorkspacePanes } from '../arw-ai-cli/tiling'
 
+export function focusAiPane(app:AppService,tab:BaseTabComponent):void {
+    const split=app.getParentTab(tab)
+    if(split?.getAllTabs().includes(tab))revealAiPane(app,split,tab)
+    else if(app.tabs.includes(tab))app.selectTab(tab)
+}
+
 export function revealAiPane(app:AppService,split:SplitTabComponent,tab:BaseTabComponent):void {
     app.selectTab(split)
     const panes=split.getAllTabs()

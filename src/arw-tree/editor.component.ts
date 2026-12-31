@@ -22,6 +22,7 @@ import { addFileCloseButton } from '../arw-ai-cli/close-button'
 import { isFileConflict, isFileMissing, isMissingRemotePath } from '../shared/file-conflict'
 import { previewKind, renderMarkdown, markdownImages, relativePreviewAsset, imageMime, parseCsv, detectDelimiter, type CsvPreview } from './preview/model'
 import { buildReviewTask } from './review-task'
+import { focusAiPane } from '../shared/activate-workspace-panes'
 import { WorkspaceRegistry } from '../services/workspace-registry.service'
 import type { AiSession } from '../arw-ai-cli/ai-sessions'
 
@@ -267,7 +268,10 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         this.notifications = injector.get(NotificationsService)
         const registry=injector.get(WorkspaceRegistry,null) as WorkspaceRegistry|null
         this.registry=registry?.aiSessions?registry:undefined
-        this.sessionSubscription=this.registry?.aiSessions.changed.subscribe(()=>this.render())
+        this.sessionSubscription=this.registry?.aiSessions.changed.subscribe(()=>{
+            if(this.reviewTarget&&!this.reviewSessions.some(item=>String(item.id)===this.reviewTarget))this.reviewTarget=''
+            this.render()
+        })
     }
     get reviewSessions():AiSession[] {
         return this.registry?.aiSessions.list.filter(item=>['idle','done'].includes(item.state))??[]
@@ -283,13 +287,16 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         this.platform.setClipboard({text:task})
         this.notifications.info(t('审查任务已复制'))
     }
-    sendReviewTask():void {
+    pasteReviewTask():void {
         const task=this.reviewTaskText(),id=Number(this.reviewTarget)
         if(!task||!Number.isInteger(id)||id<=0)return
-        const result=this.registry?.aiSessions.sendPrompt(id,task)
-        if(!result){this.notifications.error(t('无法发送审查任务'),t('目标 AI 会话不存在'));return}
-        if(!result.ok){this.notifications.error(t('无法发送审查任务'),result.error);return}
-        this.notifications.info(t('已发送到 AI 会话'))
+        const sessions=this.registry?.aiSessions
+        const target=sessions?.list.find(item=>item.id===id)
+        if(!sessions||!target){this.notifications.error(t('无法粘贴审查任务'),t('目标 AI 会话不存在'));return}
+        const result=sessions.sendPrompt(id,task)
+        if(!result.ok){this.notifications.error(t('无法粘贴审查任务'),result.error);return}
+        focusAiPane(this.app,target.terminal)
+        this.notifications.info(t('已粘贴，未提交。请检查已有草稿后按回车发送。'))
     }
     get dirty (): boolean {
         return !this.readonly&&(this.content!==this.original||this.lineEnding!==this.savedLineEnding||this.textEncoding!==this.savedTextEncoding)
