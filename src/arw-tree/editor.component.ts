@@ -21,6 +21,9 @@ import { logFileRecovery } from '../services/file-recovery-log'
 import { addFileCloseButton } from '../arw-ai-cli/close-button'
 import { isFileConflict, isFileMissing, isMissingRemotePath } from '../shared/file-conflict'
 import { previewKind, renderMarkdown, markdownImages, relativePreviewAsset, imageMime, parseCsv, detectDelimiter, type CsvPreview } from './preview/model'
+import { buildReviewTask } from './review-task'
+import { WorkspaceRegistry } from '../services/workspace-registry.service'
+import type { AiSession } from '../arw-ai-cli/ai-sessions'
 
 class ReadRestarted extends Error {}
 
@@ -67,6 +70,8 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
     diffStaged = false
     diff?: DiffModel
     diffMode: 'split'|'unified' = 'split'
+    reviewNote = ''
+    reviewTarget = ''
     activeHunk = -1
     loading = true
     saving = false
@@ -250,6 +255,8 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         if(this.loading||this.saving)return
         this.code?.jumpToLine(target)
     }
+    private registry?: WorkspaceRegistry
+    private sessionSubscription?: {unsubscribe():void}
     constructor (private injector: Injector) {
         super(injector)
         this.zone = injector.get(NgZone)
@@ -257,6 +264,31 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         this.platform = injector.get(PlatformService)
         this.app = injector.get(AppService)
         this.notifications = injector.get(NotificationsService)
+        const registry=injector.get(WorkspaceRegistry,null) as WorkspaceRegistry|null
+        this.registry=registry?.aiSessions?registry:undefined
+        this.sessionSubscription=this.registry?.aiSessions.changed.subscribe(()=>this.render())
+    }
+    get reviewSessions():AiSession[] {
+        return this.registry?.aiSessions.list.filter(item=>item.agent==='pi'&&['idle','done'].includes(item.state))??[]
+    }
+    private reviewTaskText():string|undefined {
+        if(!this.workspace||this.diffPatch===undefined)return
+        return buildReviewTask({workspace:this.workspace,filePath:this.filePath,patch:this.diffPatch,
+            label:this.diffLabel,staged:this.diffStaged,snapshot:this.diffSnapshot,description:this.diffDescription,note:this.reviewNote})
+    }
+    copyReviewTask():void {
+        const task=this.reviewTaskText()
+        if(!task)return
+        this.platform.setClipboard({text:task})
+        this.notifications.info(t('审查任务已复制'))
+    }
+    sendReviewTask():void {
+        const task=this.reviewTaskText(),id=Number(this.reviewTarget)
+        if(!task||!Number.isInteger(id)||id<=0)return
+        const result=this.registry?.aiSessions.sendPrompt(id,task)
+        if(!result){this.notifications.error(t('无法发送审查任务'),t('目标 AI 会话不存在'));return}
+        if(!result.ok){this.notifications.error(t('无法发送审查任务'),result.error);return}
+        this.notifications.info(t('已发送到 AI 会话'))
     }
     get dirty (): boolean {
         return !this.readonly&&(this.content!==this.original||this.lineEnding!==this.savedLineEnding||this.textEncoding!==this.savedTextEncoding)
@@ -570,7 +602,7 @@ export class ArwEditorComponent extends BaseTabComponent implements AfterViewIni
         return {type:'arw-editor',workspace,filePath:this.filePath,state}
     }
     ngAfterViewInit (): void { this.viewReady=true;this.removePaneHeader=addFileCloseButton(this,this.app,error=>this.notifications.error(t('关闭文件失败'),String(error))) }
-    ngOnDestroy (): void { this.code?.destroy();this.code=undefined;clearTimeout(this.releaseTimer);for(const timer of this.sshReconnectTimers.values())clearTimeout(timer);this.sshReconnectTimers.clear();this.sshReconnectSubscriptions.forEach(subscription=>subscription.unsubscribe());this.sshReconnectSubscriptions=[];this.removePaneHeader?.();this.search.destroy();this.recoveryController.abort();this.reconnectPool?.dispose();this.unregisterFile?.(); super.ngOnDestroy() }
+    ngOnDestroy (): void { this.code?.destroy();this.code=undefined;clearTimeout(this.releaseTimer);for(const timer of this.sshReconnectTimers.values())clearTimeout(timer);this.sshReconnectTimers.clear();this.sshReconnectSubscriptions.forEach(subscription=>subscription.unsubscribe());this.sshReconnectSubscriptions=[];this.sessionSubscription?.unsubscribe();this.removePaneHeader?.();this.search.destroy();this.recoveryController.abort();this.reconnectPool?.dispose();this.unregisterFile?.(); super.ngOnDestroy() }
     private async checkWriteLimit(content?:string):Promise<void>{
         if(content!==undefined)checkFileWriteSize(this.workspace.kind,Buffer.byteLength(content))
         const size=await this.workspace.fileSize?.(this.filePath,this.recoveryController.signal)

@@ -3,6 +3,7 @@ import type { BaseTerminalTabComponent } from 'tabby-terminal'
 import { isAiPane, paneWorkspace } from '../shared/pane-kind'
 import { leafName } from '../shared/workspace-name'
 import { aiExecutableName } from './ai-command'
+import { t } from '../shared/i18n'
 
 type Terminal = BaseTerminalTabComponent<any>
 type PiState = 'idle'|'working'|'blocked'|'done'|'error'
@@ -63,6 +64,23 @@ export class AiSessions {
         }))
         this.changed.next()
         return item
+    }
+
+    /** Send only to a Pi pane that reported it is ready for input. Never retry or guess. */
+    sendPrompt(id:number,text:string):{ok:true}|{ok:false;error:string} {
+        const item=this.list.find(entry=>entry.id===id)
+        if(!item)return {ok:false,error:t('目标 AI 会话不存在')}
+        if(item.agent!=='pi'||!['idle','done'].includes(item.state))return {ok:false,error:t('目标 AI 会话当前不可接收输入')}
+        const session=item.terminal.session
+        if(!session?.open)return {ok:false,error:t('目标 AI 会话当前不可接收输入')}
+        const normalized=text.replace(/\r\n?/g,'\n')
+        if(!normalized.trim())return {ok:false,error:t('审查任务为空')}
+        if(/[\x00-\x08\x0b-\x1f\x7f]/.test(normalized))return {ok:false,error:t('审查任务包含终端控制字符，无法发送')}
+        if(normalized.includes('\n')&&!item.terminal.frontend?.supportsBracketedPaste())return {ok:false,error:t('目标终端不支持多行粘贴')}
+        const input=normalized.includes('\n')?`\x1b[200~${normalized}\x1b[201~`:normalized
+        try{item.terminal.sendInput(input+'\r')}
+        catch(error){return {ok:false,error:String(error)}}
+        return {ok:true}
     }
 
     private watchPi(item:AiSession):Subscription {

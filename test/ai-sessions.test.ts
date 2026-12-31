@@ -12,11 +12,13 @@ import { registerSmallScreen, selectedScreenLayer } from '../src/shared/small-sc
 const osc=(body:string)=>`\x1b]7501;${body}\x1b\\`
 const working=osc('state=working:app=pi')
 const blocked=osc('state=blocked:app=pi:kind=permission:msg=VHJ1c3Q/')
-const pty=()=>({output$:new Subject<string>(),closed$:new Subject<void>(),destroyed$:new Subject<void>()})
+const pty=()=>({open:true,output$:new Subject<string>(),closed$:new Subject<void>(),destroyed$:new Subject<void>()})
 function pane(command='pi',root='/project') {
-    return {profile:{type:'local',options:{env:{ARW_AGENT_COMMAND:command,ARW_WORKSPACE_ROOT:root,
+    const sent:string[]=[]
+    return {sent,profile:{type:'local',options:{env:{ARW_AGENT_COMMAND:command,ARW_WORKSPACE_ROOT:root,
         ARW_WORKSPACE_KIND:'remote',ARW_WORKSPACE_HOST:'host',ARW_WORKSPACE_USER:'alice',ARW_PANE_LAYOUT:'stacked'}}},
-        session:pty(),sessionChanged$:new Subject<ReturnType<typeof pty>|null>(),destroyed$:new Subject<void>()}
+        session:pty(),sessionChanged$:new Subject<ReturnType<typeof pty>|null>(),destroyed$:new Subject<void>(),
+        frontend:{supportsBracketedPaste:()=>true},sendInput:(data:string)=>{sent.push(data)}}
 }
 
 test('Pi OSC 7501 accepts fragmented and adjacent reports, not prompts, queries or foreign records',()=>{
@@ -49,6 +51,27 @@ test('two Pi panes on one SSH workspace keep separate status through reattachmen
     assert.equal(left.session.output$.observed,false)
     assert.equal(right.sessionChanged$.observed,false)
     assert.equal(replacement.output$.observed,false)
+})
+
+test('review prompts are sent only to ready Pi panes and use bracketed paste for multiline text',()=>{
+    const sessions=new AiSessions(),ready=pane(),blockedPane=pane(),other=pane('codex')
+    const a=sessions.attach(ready as any)!,b=sessions.attach(blockedPane as any)!,c=sessions.attach(other as any)!
+    ready.session.output$.next(osc('state=idle:app=pi'))
+    blockedPane.session.output$.next(blocked)
+    assert.deepEqual(sessions.sendPrompt(a.id,'line 1\nline 2'),{ok:true})
+    assert.deepEqual(ready.sent,['\x1b[200~line 1\nline 2\x1b[201~\r'])
+    assert.equal(sessions.sendPrompt(b.id,'review').ok,false)
+    assert.equal(sessions.sendPrompt(c.id,'review').ok,false)
+    assert.equal(sessions.sendPrompt(999,'review').ok,false)
+    ready.session.output$.next(osc('state=done:app=pi'))
+    ready.frontend={supportsBracketedPaste:()=>false}
+    assert.equal(sessions.sendPrompt(a.id,'line 1\nline 2').ok,false)
+    assert.deepEqual(sessions.sendPrompt(a.id,'single line'),{ok:true})
+    assert.equal(ready.sent.at(-1),'single line\r')
+    assert.equal(sessions.sendPrompt(a.id,'bad\x1b[2J').ok,false)
+    ready.session.open=false;ready.session.closed$.next()
+    assert.equal(sessions.sendPrompt(a.id,'review').ok,false)
+    ready.destroyed$.next();blockedPane.destroyed$.next();other.destroyed$.next()
 })
 
 test('Pi status is enabled per launch, respects opt-out and crosses the WSL shell boundary',()=>{
