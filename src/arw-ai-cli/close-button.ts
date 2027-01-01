@@ -7,6 +7,7 @@ import { selectedStackedPane, selectStackedPane, stackedGroup, stackedHiddenPane
 import type { AppService, BaseTabComponent } from 'tabby-core'
 import type { BaseTerminalTabComponent } from 'tabby-terminal'
 import { aiPaneTitle, titleAiTabs } from '../shared/workspace-name'
+import { aiExecutableName } from './ai-command'
 
 interface PaneControl {tab:BaseTabComponent; app:AppService; kind:WorkspacePaneKind; update:() => void}
 type PaneTab=BaseTabComponent&{element?:{nativeElement?:HTMLElement}}
@@ -68,6 +69,16 @@ function addPaneCloseButton (tab:BaseTabComponent,app:AppService,onError:(error:
     toggle.type='button';toggle.className='arw-ai-toggle-button'
     const style=host.ownerDocument.createElement('style')
     style.textContent='.arw-ai-header > button{opacity:var(--arw-subtle-opacity,.75);transition:opacity .12s,background .12s}.arw-ai-header > button:hover{opacity:1;background:var(--arw-hover) !important}.arw-ai-header > button:focus-visible{opacity:1;outline:1px solid var(--arw-accent,currentColor);outline-offset:1px}.arw-ai-header > button:disabled{opacity:var(--arw-disabled-opacity,.45);cursor:default}.arw-ai-header > button:disabled:hover{background:transparent !important}.arw-workspace-hidden,.arw-ai-collapsed,.arw-stacked-hidden{display:none !important}'
+    if(kind==='ai'){
+        const options=(tab as BaseTerminalTabComponent<any>).profile.options
+        if(aiExecutableName(options.env?.ARW_AGENT_COMMAND||options.command||'')==='opencode'){
+            // OpenCode can crash on an extremely narrow PTY. Scroll the content, not the split or its controls.
+            host.classList.add('arw-opencode')
+            style.textContent+=`.arw-opencode{overflow-x:auto!important}
+                .arw-opencode>.content{min-width:calc(36ch + 48px)!important}
+                .arw-opencode>.arw-ai-header{position:sticky;left:0;z-index:1}`
+        }
+    }
     const restore=host.ownerDocument.createElement('button')
     restore.type='button';restore.className='arw-ai-expand-button'
     let assigned:BaseTabComponent[]=[]
@@ -204,5 +215,5 @@ function addPaneCloseButton (tab:BaseTabComponent,app:AppService,onError:(error:
     updateAll()
     header.append(toggle,title,restore,button)
     host.prepend(header,style)
-    return ()=>{disposed=true;controls.delete(entry);titleSubscription?.unsubscribe();subscription?.unsubscribe();collapsedAiPanes.delete(tab);stackedHiddenPanes.delete(tab);updateAll();restore.removeEventListener('mousedown',stop);restore.removeEventListener('click',expand);stopLocale();button.removeEventListener('mousedown',stop);button.removeEventListener('click',close);toggle.removeEventListener('mousedown',stop);toggle.removeEventListener('click',collapse);host.style.display='none';host.classList.remove('arw-workspace-hidden','arw-ai-collapsed','arw-stacked-hidden');header.remove();style.remove()}
+    return ()=>{disposed=true;controls.delete(entry);titleSubscription?.unsubscribe();subscription?.unsubscribe();collapsedAiPanes.delete(tab);stackedHiddenPanes.delete(tab);updateAll();restore.removeEventListener('mousedown',stop);restore.removeEventListener('click',expand);stopLocale();button.removeEventListener('mousedown',stop);button.removeEventListener('click',close);toggle.removeEventListener('mousedown',stop);toggle.removeEventListener('click',collapse);host.style.display='none';host.classList.remove('arw-workspace-hidden','arw-ai-collapsed','arw-stacked-hidden','arw-opencode');header.remove();style.remove()}
 }

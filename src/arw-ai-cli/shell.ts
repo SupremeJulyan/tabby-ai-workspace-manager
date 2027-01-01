@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { aiExecutableName } from './ai-command'
 import { wslShellArguments } from '../shared/wsl-shell'
 import { wslDirectoryArguments } from '../shared/wsl-launch-directory'
@@ -66,8 +67,13 @@ export function shellEnvironment (shell:AgentShell,applied:Record<string,string>
             result[name]=value
         }
     }
+    const agent=aiExecutableName(applied.ARW_AGENT_COMMAND??'')
+    // The bundled TUI plugin runs in the native CLI, not the OpenCode server or WSL.
+    if(agent==='opencode'&&shellFamily(shell)!=='wsl'&&!keys.has('opencode_tui_config')&&!process.env.OPENCODE_TUI_CONFIG){
+        result.OPENCODE_TUI_CONFIG=join(__dirname,'opencode-tui.json')
+    }
     // Pi can skip its OSC 7501 terminal handshake when this environment flag is set.
-    if(applied.ARW_AGENT_COMMAND&&aiExecutableName(applied.ARW_AGENT_COMMAND)==='pi'&&!keys.has('pi_program_status')){
+    if(agent==='pi'&&!keys.has('pi_program_status')){
         result.PI_PROGRAM_STATUS=process.env.PI_PROGRAM_STATUS==='0'?'0':'1'
     }
     return result

@@ -44,6 +44,25 @@ test('AI close button respects cancellation, closes only its split pane, and det
     await window.happyDOM.close()
 })
 
+test('only OpenCode gets a scrollable minimum terminal width, removed on detach',async()=>{
+    const window=new Window(),host=window.document.createElement('div')
+    window.document.body.append(host)
+    const env={ARW_WORKSPACE_ROOT:'/project',ARW_AGENT_COMMAND:'C:\\gateway\\OpenCode.cmd'}
+    const tab:any={profile:{options:{env,command:'pwsh.exe'}},element:{nativeElement:host}}
+    const app:any={tabs:[],getParentTab:()=>null}
+    try{
+        const remove=addAiCloseButton(tab,app,error=>{throw error})!
+        assert.ok(host.classList.contains('arw-opencode'))
+        assert.match(host.querySelector('style')!.textContent,/\.arw-opencode>\.content\{min-width:/)
+        remove()
+        assert.equal(host.classList.contains('arw-opencode'),false)
+        env.ARW_AGENT_COMMAND='pi'
+        const removePi=addAiCloseButton(tab,app,error=>{throw error})!
+        assert.equal(host.classList.contains('arw-opencode'),false)
+        removePi()
+    }finally{await window.happyDOM.close()}
+})
+
 test('collapsing AI panes releases their layout area and increments the adjacent restore count',async()=>{
     const {Subject}=await import('rxjs')
     const {tileAiTerminals}=await import('../src/arw-ai-cli/tiling')

@@ -26,6 +26,8 @@ test('release archive installs without Tabby source or a separate ARW core', asy
     const [archive] = Array.isArray(packed) ? packed : Object.values(packed)
     assert.ok(archive.files.some(file => file.path === 'dist/index.js'))
     assert.ok(archive.files.some(file => file.path === 'dist/arw.cjs'))
+    assert.ok(archive.files.some(file => file.path === 'dist/opencode-tui.json'))
+    assert.ok(archive.files.some(file => file.path === 'dist/opencode-status.mjs'))
     assert.ok(archive.files.some(file => file.path === 'dist/bin/arw.cmd'))
     assert.ok(!archive.files.some(file => file.path === 'dist/bin/arw.ps1'))
     for(const path of ['dist/pdf-preview.cjs','dist/pdf-assets/pdf.worker.min.mjs','dist/licenses/pdfjs-dist.txt','dist/licenses/marked.txt','dist/licenses/utif.txt','dist/licenses/pako.txt'])assert.ok(archive.files.some(file=>file.path===path),`Missing preview asset: ${path}`)

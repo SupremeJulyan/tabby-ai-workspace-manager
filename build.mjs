@@ -44,6 +44,8 @@ for (const output of Object.values(result.metafile.outputs)) {
 }
 await mkdir(new URL('dist/', import.meta.url), { recursive: true })
 await cp(new URL('.build/', import.meta.url), new URL('dist/', import.meta.url), {recursive:true,filter:source=>!source.endsWith('.js')})
+await copyFile(new URL('src/arw-ai-cli/opencode-status.mjs',import.meta.url),new URL('dist/opencode-status.mjs',import.meta.url))
+await writeFile(new URL('dist/opencode-tui.json',import.meta.url),JSON.stringify({plugin:['./opencode-status.mjs']}))
 await writeFile(new URL('dist/build-meta.json', import.meta.url), JSON.stringify(result.metafile, null, 2))
 console.log('Built standalone tabby-ai-workspace-manager/dist/index.js')
 

@@ -98,6 +98,19 @@ test('AI panes answer OSC 7501 support queries without echoing duplicate replies
     terminal.destroyed$.next()
 })
 
+test('native OpenCode uses the TUI status plugin without overriding an explicit configuration',()=>{
+    const env={ARW_AGENT_COMMAND:'C:\\tools\\opencode.cmd'}
+    const saved=process.env.OPENCODE_TUI_CONFIG
+    try{
+        delete process.env.OPENCODE_TUI_CONFIG
+        assert.match(shellEnvironment({command:'pwsh'},env).OPENCODE_TUI_CONFIG,/opencode-tui\.json$/)
+        assert.equal(shellEnvironment({command:'wsl.exe'},env).OPENCODE_TUI_CONFIG,undefined)
+        assert.equal(shellEnvironment({command:'pwsh',env:{OPENCODE_TUI_CONFIG:'custom.json'}},env).OPENCODE_TUI_CONFIG,'custom.json')
+        process.env.OPENCODE_TUI_CONFIG='user.json'
+        assert.equal(shellEnvironment({command:'bash'},env).OPENCODE_TUI_CONFIG,undefined)
+    }finally{if(saved===undefined)delete process.env.OPENCODE_TUI_CONFIG;else process.env.OPENCODE_TUI_CONFIG=saved}
+})
+
 test('Pi status is enabled per launch, respects opt-out and crosses the WSL shell boundary',()=>{
     const shell={command:'wsl.exe',args:[],shellType:'unix' as const}
     const env=shellEnvironment(shell,{ARW_AGENT_COMMAND:'C:\\Program Files\\pi.cmd'})
