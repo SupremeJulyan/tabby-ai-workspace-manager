@@ -39,6 +39,16 @@ test('Gemini title icons report working, blocked and idle states',()=>{
     assert.deepEqual(states,['blocked','working','idle'])
 })
 
+test('a custom display name never changes the CLI status protocol',()=>{
+    const sessions=new AiSessions(),terminal=pane('C:\\tools\\gemini.cmd')
+    Object.assign(terminal.profile.options.env,{ARW_AGENT_NAME:'Gemini 内网'})
+    const item=sessions.attach(terminal as any)!
+    assert.equal(item.agent,'Gemini 内网')
+    terminal.session.output$.next('\x1b]2;✦ Working\x07')
+    assert.equal(item.state,'working')
+    terminal.destroyed$.next()
+})
+
 test('mainstream panes on one SSH workspace keep separate status through reattachment and PTY replacement',()=>{
     const sessions=new AiSessions(),left=pane(),right=pane('/bin/pi'),other=pane('codex')
     const a=sessions.attach(left as any)!,b=sessions.attach(right as any)!,c=sessions.attach(other as any)!

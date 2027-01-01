@@ -6,7 +6,7 @@ import { ConfigService, ProfilesService } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 import { aiProxyEnvironment } from './proxy'
 import { t } from '../shared/i18n'
-import { AI_CLI_PRESETS, aiName, configuredAiCommands, createAiCommand, parseAiCommand } from './ai-command'
+import { AI_CLI_PRESETS, aiDisplayName, configuredAiCommands, createAiCommand, parseAiCommand } from './ai-command'
 import { configuredShell } from './settings-shell'
 import { defaultShell } from './default-shell'
 import { sameShell, selectableShells } from './shell-selection'
@@ -40,11 +40,14 @@ import type { AgentShell } from './shell'
           <option *ngFor="let shell of shells" [value]="shell.id">{{shell.name}} — {{shell.command}}</option></select>
         <small>{{ '所有 AI CLI 共用此 Shell；从 WSL 终端启动时仍沿用该 WSL 终端的 Shell。' | arwTranslate }}</small></div>
       <div class="ai-command" *ngFor="let agent of agents; let index=index">
-        <div class="ai-command-heading"><strong>{{ agentName(agent.command) || (('AI' | arwTranslate) + ' ' + (index + 1)) }}</strong>
+        <div class="ai-command-heading"><strong [title]="agentName(agent)">{{ agentName(agent) || (('AI' | arwTranslate) + ' ' + (index + 1)) }}</strong>
           <button type="button" class="btn btn-link text-danger" (click)="removeAi(index)">{{ '移除' | arwTranslate }}</button></div>
+        <div class="form-group"><label [for]="'arw-agent-name-' + index">{{ '显示名称' | arwTranslate }}</label>
+          <input [id]="'arw-agent-name-' + index" class="form-control" [(ngModel)]="agent.name" [placeholder]="'留空时使用启动命令的文件名' | arwTranslate">
+        </div>
         <div class="form-group"><label [for]="'arw-command-' + index">{{ '启动命令' | arwTranslate }}</label>
           <input [id]="'arw-command-' + index" class="form-control" [(ngModel)]="agent.command" placeholder="/usr/bin/codex --no-daemon">
-          <small>{{ '填写二进制命令或路径及参数；AI 名称从二进制文件名自动解析。' | arwTranslate }}</small></div>
+          <small>{{ '填写启动命令或可执行文件路径及参数。' | arwTranslate }}</small></div>
         <div class="arguments-grid">
           <div class="form-group"><label [for]="'arw-resume-' + index">{{ '恢复命令' | arwTranslate }}</label>
             <input [id]="'arw-resume-' + index" class="form-control" [(ngModel)]="agent.resumeCommand" placeholder="/usr/bin/codex resume --last">
@@ -68,7 +71,7 @@ import type { AgentShell } from './shell'
       .ai-command-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
       h4{font-size:14px;font-weight:600;margin:0 0 18px}
       .ai-add{display:flex;align-items:flex-end;gap:12px;margin-bottom:18px}.ai-add .form-group{flex:1;margin:0}.ai-add button{height:38px;white-space:nowrap}
-      .ai-command{padding:16px;margin-top:16px;border:1px solid #8883;border-radius:8px}.ai-command-heading{margin-bottom:16px}.ai-command-heading strong{font-size:12px}.ai-command-heading button{padding:0 4px;font-size:12px}
+      .ai-command{padding:16px;margin-top:16px;border:1px solid #8883;border-radius:8px}.ai-command-heading{margin-bottom:16px}.ai-command-heading strong{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ai-command-heading button{padding:0 4px;font-size:12px}
       .form-group{margin:0 0 18px;min-width:0}.form-group:last-child{margin-bottom:0}
       label{display:block;font-size:12px;font-weight:500;margin-bottom:8px}
       .form-control{width:100%;min-width:0;border:1px solid #8884;border-radius:6px;background:#00000012;color:inherit;padding:9px 12px;font-size:13px;box-shadow:none}
@@ -134,9 +137,7 @@ export class ArwSettingsComponent {
             this.shellId=selected?.id??''
         }catch(error){this.shellId='';this.error=String(error)}
     }
-    agentName(command:string):string {
-        try{return aiName(command)}catch{return ''}
-    }
+    readonly agentName=aiDisplayName
     addAi(presetId=''):void {
         this.agents=[...this.agents,createAiCommand(presetId)]
         this.saved=false
@@ -152,7 +153,7 @@ export class ArwSettingsComponent {
             await this.shellsReady
             const shell=this.shells.find(candidate=>candidate.id===this.shellId)
             if(!shell)throw new Error(t('请先在 Tabby 设置 → ai-workspace-manager 中选择启动 Shell'))
-            const agents=this.agents.map(agent=>({...agent,command:agent.command.trim(),resumeCommand:agent.resumeCommand.trim(),proxyUrl:agent.proxyUrl.trim()}))
+            const agents=this.agents.map(agent=>({...agent,name:agent.name.trim(),command:agent.command.trim(),resumeCommand:agent.resumeCommand.trim(),proxyUrl:agent.proxyUrl.trim()}))
             for(const agent of agents){
                 parseAiCommand(agent.command)
                 if(agent.resumeCommand)parseAiCommand(agent.resumeCommand)
@@ -166,7 +167,7 @@ export class ArwSettingsComponent {
             this.config.store.omw.remoteFileLimit=remoteFileLimit(this.remoteFileLimit)
             this.config.store.omw.fileLayout=this.fileLayout
             this.config.store.omw.aiLayout=this.aiLayout
-            this.config.store.omw.agents=agents.map(({id,command,resumeCommand,proxyUrl})=>({id,command,resumeCommand,proxyUrl}))
+            this.config.store.omw.agents=agents.map(({id,name,command,resumeCommand,proxyUrl})=>({id,name,command,resumeCommand,proxyUrl}))
             this.config.store.omw.agentsConfigured=true
             this.config.store.omw.agent=null
             this.agents=agents

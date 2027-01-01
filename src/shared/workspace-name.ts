@@ -37,7 +37,8 @@ export interface NamedTab {title?:string;customTitle?:string;customTitleVisible?
 const aiTitles=new WeakMap<NamedTab,string>()
 
 export function aiPaneTitle(tab:NamedTab):string {
-    return aiTitles.get(tab)??''
+    const name=tab.profile?.options?.env?.ARW_AGENT_NAME?.trim()
+    return [name,aiTitles.get(tab)].filter(Boolean).join(' · ')
 }
 
 export function titleTerminalTab(tab:NamedTab,name=tab.profile?.name):void {

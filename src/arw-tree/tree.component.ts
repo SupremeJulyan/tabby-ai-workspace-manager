@@ -44,7 +44,7 @@ import { tileWorkspacePanes } from '../arw-ai-cli/tiling'
 import { wslDirectoryArguments } from '../shared/wsl-launch-directory'
 import { fileWorkspaceToken } from './file-recovery'
 import { ArwProject, ProjectStore } from './project.store'
-import { aiName, configuredAiCommands } from '../arw-ai-cli/ai-command'
+import { aiDisplayName, configuredAiCommands } from '../arw-ai-cli/ai-command'
 
 import { TREE_TEMPLATE, TREE_STYLES } from './tree.view'
 import { addedFilePatch, commitFileDiffs, CommitFileDiff } from './git/diff-model'
@@ -1147,14 +1147,17 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     get aiAgents (): ReturnType<typeof configuredAiCommands> {
         return configuredAiCommands(this.config?.store.omw)
     }
-    projectAgentId (project:ArwProject):string {
+    private projectAgent(project:ArwProject) {
         const agents=this.aiAgents
-        return project.agentId&&agents.some(agent=>agent.id===project.agentId)
-            ?project.agentId
-            :agents[0]?.id??''
+        return agents.find(agent=>agent.id===project.agentId)??agents[0]
     }
-    aiAgentName (command:string):string {
-        try{return aiName(command)}catch{return ''}
+    projectAgentId (project:ArwProject):string {
+        return this.projectAgent(project)?.id??''
+    }
+    readonly aiAgentName=aiDisplayName
+    projectAgentName(project:ArwProject):string {
+        const selected=this.projectAgent(project)
+        return selected?aiDisplayName(selected):''
     }
     hasProjectAgent (project:ArwProject):boolean {
         return Boolean(this.projectAgentId(project))

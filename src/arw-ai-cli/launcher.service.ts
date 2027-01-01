@@ -155,7 +155,8 @@ export class AiLauncherService {
                 ARW_WORKSPACE_ROOT: workspace.root, ARW_WORKSPACE_NAME: workspace.titleName??workspace.name,
                 ARW_WORKSPACE_KIND: workspace.kind, ARW_AI_FRESH_START: '1', ARW_PANE_LAYOUT:paneLayout(this.config.store.omw?.aiLayout),
                 ...aiProxyEnvironment(configured.proxyUrl),
-                ARW_AGENT_ID: configured.id, ARW_AGENT_COMMAND: command, ARW_AGENT_ARGS: JSON.stringify(args),
+                ARW_AGENT_ID: configured.id, ARW_AGENT_NAME: configured.name,
+                ARW_AGENT_COMMAND: command, ARW_AGENT_ARGS: JSON.stringify(args),
                 ARW_AGENT_RESUME_COMMAND:JSON.stringify(resumeCommand),
                 ARW_AGENT_SHELL_COMMAND: shell.command, ARW_AGENT_SHELL_ARGS: JSON.stringify(shell.args??[]),
             }

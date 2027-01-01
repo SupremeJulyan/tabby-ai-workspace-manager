@@ -111,14 +111,15 @@ export class AiSessions {
         if(existing)return existing
         const workspace=paneWorkspace(terminal)!
         const options=terminal.profile.options
-        const agent=aiExecutableName(options.env.ARW_AGENT_COMMAND||options.command||'AI')
+        const executable=aiExecutableName(options.env.ARW_AGENT_COMMAND||options.command||'AI')
+        const agent=options.env.ARW_AGENT_NAME?.trim()||executable
         const host=workspace.host?`${workspace.user?workspace.user+'@':''}${workspace.host}${workspace.port&&workspace.port!==22?':'+workspace.port:''}`:''
         const item:AiSession={id:this.nextId++,terminal,agent,state:'unknown',
             workspace:[host,leafName(workspace.root)].filter(Boolean).join(' · '),
             location:[host,workspace.root].filter(Boolean).join(' · ')}
         this.list.push(item)
         this.list.sort((a,b)=>a.location.localeCompare(b.location)||a.id-b.id)
-        const lifetime=this.watch(item)
+        const lifetime=this.watch(item,executable)
         lifetime.add(terminal.destroyed$.subscribe(()=>{
             lifetime.unsubscribe()
             this.list.splice(this.list.indexOf(item),1)
@@ -147,7 +148,7 @@ export class AiSessions {
         return {ok:true}
     }
 
-    private watch(item:AiSession):Subscription {
+    private watch(item:AiSession,executable:string):Subscription {
         const lifetime=new Subscription()
         const update=(state:AiSession['state'])=>{
             if(lifetime.closed||item.state===state)return
@@ -167,7 +168,7 @@ export class AiSessions {
                 lastQuery=frame;lastQueryAt=now
                 try{item.terminal.sendInput(frame)}catch{}
             })
-            const title=item.agent==='gemini'?geminiTitleReader(update):undefined
+            const title=executable==='gemini'?geminiTitleReader(update):undefined
             connection.add(session.output$.subscribe(chunk=>{status(chunk);title?.(chunk)}))
             connection.add(session.closed$.subscribe(()=>connection.unsubscribe()))
             connection.add(session.destroyed$.subscribe(()=>connection.unsubscribe()))

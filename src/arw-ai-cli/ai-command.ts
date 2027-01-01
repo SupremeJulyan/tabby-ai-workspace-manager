@@ -5,6 +5,7 @@ import { CODEX_FULL_ACCESS_ARGUMENTS } from './defaults'
 
 export interface AiCommandConfiguration {
     id: string
+    name: string
     command: string
     resumeCommand: string
     proxyUrl: string
@@ -72,6 +73,12 @@ export function aiName (command: string): string {
     return executable ? aiExecutableName(executable) : ''
 }
 
+export function aiDisplayName (agent:AiCommandConfiguration):string {
+    const name=agent.name.trim()
+    if (name) return name
+    try { return aiName(agent.command) } catch { return '' }
+}
+
 export function aiExecutableName (executable:string):string {
     return basename(executable.replace(/\\/g, '/')).replace(/\.(exe|cmd|bat)$/i, '').toLowerCase()
 }
@@ -103,25 +110,19 @@ export const AI_CLI_PRESETS: readonly AiCliPreset[] = [
 ]
 
 export function createAiCommand (presetId = ''): AiCommandConfiguration {
-    if (!presetId) return { id: randomUUID(), command: '', resumeCommand: '', proxyUrl: '' }
+    if (!presetId) return { id: randomUUID(), name: '', command: '', resumeCommand: '', proxyUrl: '' }
     const preset = AI_CLI_PRESETS.find(candidate => candidate.id === presetId)
     if (!preset) throw new Error(`Unknown AI CLI preset: ${presetId}`)
-    return { id: randomUUID(), command: preset.command, resumeCommand: preset.resumeCommand, proxyUrl: '' }
+    return { id: randomUUID(), name: preset.name, command: preset.command, resumeCommand: preset.resumeCommand, proxyUrl: '' }
 }
 
 export function configuredAiCommands (omw: any): AiCommandConfiguration[] {
     const agents=omw?.agents
-    if (omw?.agentsConfigured === true) {
-        return Array.isArray(agents) ? agents.filter((agent: any) => agent && typeof agent.command === 'string').map((agent: any, index: number) => ({
-            id: typeof agent.id === 'string' && agent.id ? agent.id : `agent-${index}`,
-            command: agent.command,
-            resumeCommand: typeof agent.resumeCommand === 'string' ? agent.resumeCommand : '',
-            proxyUrl: typeof agent.proxyUrl === 'string' ? agent.proxyUrl : '',
-        })) : []
-    }
-    if (Array.isArray(agents) && agents.length) {
+    if (omw?.agentsConfigured === true || (Array.isArray(agents) && agents.length)) {
+        if (!Array.isArray(agents)) return []
         return agents.filter((agent: any) => agent && typeof agent.command === 'string').map((agent: any, index: number) => ({
             id: typeof agent.id === 'string' && agent.id ? agent.id : `agent-${index}`,
+            name: typeof agent.name === 'string' ? agent.name.trim() : '',
             command: agent.command,
             resumeCommand: typeof agent.resumeCommand === 'string' ? agent.resumeCommand : '',
             proxyUrl: typeof agent.proxyUrl === 'string' ? agent.proxyUrl : '',
@@ -135,6 +136,7 @@ export function configuredAiCommands (omw: any): AiCommandConfiguration[] {
         const command=commandLine(legacy.command,args)
         return [{
             id: 'legacy-agent',
+            name: typeof legacy.name === 'string' ? legacy.name.trim() : '',
             command,
             resumeCommand: resumeArgs === undefined ? '' : commandLine(legacy.command, resumeArgs),
             proxyUrl: typeof legacy.proxyUrl === 'string' ? legacy.proxyUrl : '',
@@ -146,9 +148,9 @@ export function configuredAiCommands (omw: any): AiCommandConfiguration[] {
 }
 
 function defaultCodexCommand (): AiCommandConfiguration {
-    return { id: 'default-codex', command: CODEX_COMMAND, resumeCommand: CODEX_RESUME_COMMAND, proxyUrl: '' }
+    return { id: 'default-codex', name: 'Codex', command: CODEX_COMMAND, resumeCommand: CODEX_RESUME_COMMAND, proxyUrl: '' }
 }
 
 function defaultClaudeCommand (): AiCommandConfiguration {
-    return { id: 'default-claude', command: CLAUDE_COMMAND, resumeCommand: CLAUDE_RESUME_COMMAND, proxyUrl: '' }
+    return { id: 'default-claude', name: 'Claude Code', command: CLAUDE_COMMAND, resumeCommand: CLAUDE_RESUME_COMMAND, proxyUrl: '' }
 }

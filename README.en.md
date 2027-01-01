@@ -84,7 +84,7 @@ Remote image and PDF previews require SFTP.
 
 ## AI terminals
 
-- Configure multiple AI startup commands, recovery commands, and HTTP/HTTPS proxies. Add presets for mainstream agent CLIs; AI names are parsed from binary filenames, and each workspace remembers its selected AI.
+- Configure multiple AI startup commands, recovery commands, and HTTP/HTTPS proxies. Choose a preset or a custom command and set a display name such as “Codex Internal”. Leave it blank to use the executable name. Each workspace remembers the configuration ID, so renaming it preserves the selection.
 - Open up to 9 AI terminals at a time, with collapse, restore, and close controls in the same tab.
 - **AI sessions** lists AI terminals by workspace across the current window. Each number matches a pane header. Click a row to reveal that pane, even if collapsed or stacked. The pending input count stays visible when the list is collapsed.
 - Pi, Codex, Claude Code, and Copilot can report status via OSC 7501. Native OpenCode sessions use a bundled TUI plugin unless `OPENCODE_TUI_CONFIG` is already set. The plugin is not injected into WSL. Narrow OpenCode panes scroll horizontally to avoid crashes at very low column counts. The plugin answers OSC 7501 support queries for AI panes; Pi also receives `PI_PROGRAM_STATUS` automatically. Gemini CLI is recognized through the status icons in its dynamic window title. States include Working, Needs input, Idle, Done, and Failed. Needs input reflects dialogs or sign-in requests reported by the tool, not analysis of chat text. Other CLIs, missing reports, or disabled reporting show Unknown.

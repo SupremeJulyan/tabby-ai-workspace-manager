@@ -736,6 +736,7 @@ test('ARW settings persist multiple startup, recovery, and proxy commands',async
     settings.workspaceWidth=0;settings.fileHeight=NaN
     assert.equal(settings.workspaceWidth,65);assert.equal(settings.fileHeight,70)
     settings.fileLayout='stacked';settings.aiLayout='stacked'
+    settings.agents[0].name='  Codex 内网  '
     settings.agents[0].proxyUrl=' http://127.0.0.1:7897 '
     settings.agents[0].resumeCommand=' "/opt/Codex CLI/codex" resume --last --model recovery-model '
     settings.agents[0].command=' "/opt/Codex CLI/codex" --no-daemon '
@@ -744,6 +745,7 @@ test('ARW settings persist multiple startup, recovery, and proxy commands',async
     assert.match(settingsComponent.component.template,/addAi\(selectedPreset\)/)
     assert.deepEqual(JSON.parse(JSON.stringify(settings.aiPresets.map(preset=>preset.id))),['codex','claude','gemini','opencode','copilot','pi'])
     settings.addAi('gemini')
+    assert.equal(settings.agents.at(-1).name,'Gemini CLI')
     assert.equal(settings.agents.at(-1).command,'gemini --approval-mode=yolo')
     assert.equal(settings.agents.at(-1).resumeCommand,'gemini --resume latest --approval-mode=yolo')
     settings.removeAi(settings.agents.length-1)
@@ -766,6 +768,9 @@ test('ARW settings persist multiple startup, recovery, and proxy commands',async
     const reopened=new (new provider.useClass().getComponentType())(config)
     assert.equal(reopened.workspaceWidth,65);assert.equal(reopened.aiWidth,35);assert.equal(reopened.fileHeight,70);assert.equal(reopened.terminalHeight,30)
     assert.equal(reopened.fileLayout,'stacked');assert.equal(reopened.aiLayout,'stacked')
+    assert.equal(reopened.agents[0].name,'Codex 内网')
+    assert.equal(reopened.agents[0].id,settings.agents[0].id)
+    assert.equal(reopened.agentName(reopened.agents[1]),'claude')
     settings.agents[0].resumeCommand='';settings.fileLayout='tiled';settings.aiLayout='stacked';await settings.save()
     assert.equal(config.store.omw.fileLayout,'tiled')
     assert.equal(config.store.omw.aiLayout,'stacked')
@@ -774,7 +779,7 @@ test('ARW settings persist multiple startup, recovery, and proxy commands',async
 
 test('AI launch passes a PATH command and recovery command as distinct argument arrays',async()=>{
     const plugin=load(),closed=new (await import('rxjs')).Subject(),config={store:{omw:{agents:[
-        {id:'codex-entry',command:'codex --no-daemon',resumeCommand:'codex resume --last',proxyUrl:'http://127.0.0.1:7897'},
+        {id:'codex-entry',name:'Codex 内网',command:'codex --no-daemon',resumeCommand:'codex resume --last',proxyUrl:'http://127.0.0.1:7897'},
     ]}}}
     let profile
     const profiles={
@@ -787,6 +792,7 @@ test('AI launch passes a PATH command and recovery command as distinct argument 
     const root=await (await import('node:fs/promises')).mkdtemp((await import('node:path')).join((await import('node:os')).tmpdir(),'arw-ai-command-'))
     try{
         await launcher.launchConfigured({terminal:{},workspace:localWorkspace(root),hint:''},'codex-entry')
+        assert.equal(profile.options.env.ARW_AGENT_NAME,'Codex 内网')
         assert.equal(profile.options.env.ARW_AGENT_COMMAND,'codex')
         assert.deepEqual(JSON.parse(profile.options.env.ARW_AGENT_ARGS),['--no-daemon'])
         assert.deepEqual(JSON.parse(profile.options.env.ARW_AGENT_RESUME_COMMAND),['codex','resume','--last'])
