@@ -2,6 +2,7 @@ import { rememberRemoteFiles, enforceRemoteFileLimit } from './remote-file-limit
 import { selectFileWorkspace } from '../shared/workspace-pane-visibility'
 import { paneLayout, selectStackedPane } from '../shared/pane-layout'
 import { orderedFilePanes } from '../arw-ai-cli/collapsed-panes'
+import { highlightPane } from '../shared/highlight-pane'
 import { isFilePane } from '../shared/pane-kind'
 import { isAbsolute, posix, resolve } from 'node:path'
 import type { Workspace } from './workspace'
@@ -22,17 +23,6 @@ function topLevelFor (app:AppService,tab:BaseTabComponent|null|undefined):BaseTa
         tab=parent
     }
     return app.tabs.includes(tab)?tab:undefined
-}
-
-const highlights = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
-function highlightPane(tab:BaseTabComponent):void {
-    const host=(tab as any).element?.nativeElement ?? (tab.viewContainerEmbeddedRef??tab.hostView as {rootNodes?:HTMLElement[]})?.rootNodes?.find((node:HTMLElement)=>node.nodeType===1)
-    if(!host?.style)return
-    const previous=highlights.get(host)
-    if(previous)clearTimeout(previous)
-    host.style.setProperty('outline','3px solid #ef4444','important')
-    host.style.setProperty('outline-offset','-3px','important')
-    highlights.set(host,setTimeout(()=>{host.style.removeProperty('outline');host.style.removeProperty('outline-offset');highlights.delete(host)},1500))
 }
 
 function sameFile(pane:any,inputs:any,type:any):boolean {

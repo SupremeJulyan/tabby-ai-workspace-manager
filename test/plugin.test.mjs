@@ -1663,7 +1663,10 @@ test('workspace terminal binding stays pinned without terminal cwd detection',as
     }finally{registry.unregister(terminal)}
 })
 
-test('Pi session list targets the blocked SSH pane and clears its badge on close',()=>{
+test('Pi session list targets the blocked SSH pane and clears its badge on close',async t=>{
+    const {Window}=await import('happy-dom')
+    const {document}=new Window()
+    t.mock.timers.enable({apis:['setTimeout']})
     const {Subject}=require('rxjs'),plugin=load()
     const pane=()=>({profile:{type:'local',options:{env:{ARW_AGENT_COMMAND:'pi',ARW_WORKSPACE_KIND:'remote',
         ARW_WORKSPACE_ROOT:'/project',ARW_WORKSPACE_HOST:'host',ARW_WORKSPACE_USER:'alice'}}},
@@ -1688,8 +1691,20 @@ test('Pi session list targets the blocked SSH pane and clears its badge on close
         tree.toggleSessions();tree.toggleSessions()
         assert.deepEqual(renders,[false,true])
         const target=tree.aiSessions.find(item=>item.state==='blocked')
+        const left=document.createElement('div'),right=document.createElement('div')
+        first.hostView={rootNodes:[left]};second.hostView={rootNodes:[right]}
+        tree.focusAiSession(tree.aiSessions.find(item=>item.terminal===first))
+        assert.equal(left.style.outlineWidth,'3px')
         tree.focusAiSession(target)
         assert.equal(app.activeTab,split);assert.equal(focused,second)
+        assert.equal(left.style.outline,'')
+        assert.match(right.style.outline,/rgb\(239, 68, 68\)|#ef4444/)
+        t.mock.timers.tick(1000)
+        tree.focusAiSession(target)
+        t.mock.timers.tick(500)
+        assert.equal(right.style.outlineOffset,'-3px')
+        t.mock.timers.tick(1000)
+        assert.equal(right.style.outline,'')
         second.destroyed$.next()
         assert.equal(tree.waitingCount,0);assert.equal(tree.aiSessions.length,1)
         focused=first;tree.focusAiSession(target);assert.equal(focused,first)

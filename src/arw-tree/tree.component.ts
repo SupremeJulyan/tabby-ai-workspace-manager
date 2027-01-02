@@ -8,6 +8,7 @@ import { rememberWorkspace, restoredWorkspaceProfile, workspaceRecoveryState } f
 import { logOperation } from '../services/operation-log'
 import { isTerminalCommandMode, setTerminalCommandMode, terminalCommandTarget } from '../shared/terminal-command'
 import { openFilePane } from './open-file-pane'
+import { highlightPane } from '../shared/highlight-pane'
 import { FileSelection } from './file-selection'
 import { topLevelItems, moveWorkspaceItem, deleteWorkspaceItem, renamedPath, createWorkspaceItem } from './workspace-file-actions'
 import { copyWorkspaceItem, clearWorkspaceClipboard, copiedWorkspaceItem, pasteWorkspaceItem, canPasteWorkspaceItem } from './workspace-copy'
@@ -1157,6 +1158,7 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     focusAiSession(item:AiSession):void {
         if(!this.aiSessions.includes(item))return
         this.registry.focusSession(item)
+        highlightPane(item.terminal,this)
     }
     private resolveAiAgent (agent?:string):string|undefined {
         const agents=this.aiAgents
