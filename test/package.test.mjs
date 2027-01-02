@@ -41,7 +41,7 @@ test('release archive installs without Tabby source or a separate ARW core', asy
     assert.ok(manifest.name.startsWith('tabby-'), 'Tabby only discovers installed plugin directories with its plugin prefix')
     assert.ok(manifest.keywords.includes('tabby-plugin'))
     assert.deepEqual(manifest.bin, {arw:'dist/arw.cjs',awm:'dist/awm.cjs'})
-    for(const path of ['dist/awm.cjs','dist/bin/awm','dist/bin/awm.cmd'])assert.ok(archive.files.some(file=>file.path===path))
+    for(const path of ['dist/awm.cjs','dist/awm-pi-worker.mjs','dist/bin/awm','dist/bin/awm.cmd'])assert.ok(archive.files.some(file=>file.path===path))
     const help = spawnSync(process.execPath, [join(installed,'dist/arw.cjs'),'--help'],{encoding:'utf8'})
     assert.equal(help.status,0,help.stderr)
     assert.match(help.stdout,/Usage: arw COMMAND/)

@@ -19,6 +19,14 @@ Commands are scoped to this Tabby window and workspace. Output is JSON.
   awm team create <name>       Create a team in this workspace
   awm team list                List teams in this workspace
   awm team add <name> <id...>  Add peers to a team
+  awm run [--team <name>] [--author <id>] [--review] <text>  Queue work for an opted-in peer
+  awm parallel <team> <text>    Queue one independent job per teammate
+  awm jobs                     List your jobs and results
+  awm collect <id> [seconds]    Wait for a job or parallel batch (max 300)
+  awm cancel <id>              Cancel pending work; does not interrupt a running agent
+  awm claim <leader-id>        Claim the next eligible assignment when idle
+  awm finish <assignment-id> done|retry|fail <result>
+  awm worker-path              Print the bundled Pi extension path
   awm --version                Print the CLI version
 
 Use a single - as text to read UTF-8 from stdin. Messages are not terminal
@@ -38,6 +46,12 @@ export type Command =
     | { action:'task-create'; to:number; text:string }
     | { action:'task-list' }
     | { action:'task-done'; id:number }
+    | { action:'run'; team?:string; author?:number; review:boolean; text:string }
+    | { action:'parallel'; team:string; text:string }
+    | { action:'jobs' }
+    | { action:'collect'; id:number; seconds:number }
+    | { action:'cancel'|'claim'; id:number }
+    | { action:'finish'; id:number; outcome:'done'|'retry'|'fail'; text:string }
     | { action:'team-create'; name:string }
     | { action:'team-list' }
     | { action:'team-add'; name:string; ids:number[] }
@@ -82,6 +96,31 @@ export function parse(args:string[]):Command {
                 const offset=rest[0]==='--to'?1:0
                 if(rest.length>=offset+2)return {action:'task-create',to:number(rest[offset]),text:message(rest.slice(offset+1).join(' '))}
             }
+            break
+        }
+        case 'run': {
+            let i=1,team:string|undefined,author:number|undefined,review=false
+            while(args[i]?.startsWith('--')){
+                const flag=args[i++]
+                if(flag==='--team'&&team===undefined&&args[i])team=name(args[i++])
+                else if(flag==='--author'&&author===undefined)author=number(args[i++])
+                else if(flag==='--review'&&!review)review=true
+                else if(flag==='--')break
+                else throw Error('Invalid run option')
+            }
+            return {action,team,author,review,text:message(args.slice(i).join(' '))}
+        }
+        case 'parallel':if(value)return {action,team:name(value),text:message(rest.join(' '))};break
+        case 'jobs':if(args.length===1)return {action};break
+        case 'collect':{
+            const seconds=rest.length?number(rest[0]):30
+            if(rest.length<2&&seconds<=300)return {action,id:number(value),seconds}
+            break
+        }
+        case 'claim':case 'cancel':if(args.length===2)return {action,id:number(value)};break
+        case 'finish':{
+            const [outcome,...result]=rest
+            if(outcome==='done'||outcome==='retry'||outcome==='fail')return {action,id:number(value),outcome,text:message(result.join(' '))}
             break
         }
         case 'team': {

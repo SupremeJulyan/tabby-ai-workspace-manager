@@ -1,5 +1,6 @@
 import type { AiSession } from '../arw-ai-cli/ai-sessions'
 import { paneMatchesWorkspace, paneWorkspace } from '../shared/pane-kind'
+import { Jobs } from './jobs'
 import { maxMessageBytes, parse } from './commands'
 
 interface Message { id:number; from:number; name:string; time:string; text:string; read:boolean; replyTo?:number }
@@ -14,6 +15,7 @@ export class Mailbox {
     private boxes=new WeakMap<AiSession,Message[]>()
     private tasks:Task[]=[]
     private teams=new Map<string,Map<string,Set<number>>>()
+    private jobs=new Jobs()
     private nextId=1
     private nextTaskId=1
     constructor(private sessions:AiSession[], private focus:(item:AiSession)=>void,
@@ -21,6 +23,7 @@ export class Mailbox {
         private close:(item:AiSession)=>Promise<void>=()=>{throw Error('Closing AI panes is unavailable')}){}
 
     detach(item:AiSession):void {
+        this.jobs.detach(item.id)
         this.boxes.delete(item)
         const key=workspaceKey(paneWorkspace(item.terminal))
         for(const members of this.teams.get(key)?.values()??[])members.delete(item.id)
@@ -101,6 +104,8 @@ export class Mailbox {
                 const sent=targets.map(target=>({id:this.deliver(self,target,command.text),to:target.id}))
                 return {sent}
             }
+            case 'run':case 'parallel':case 'jobs':case 'collect':case 'cancel':case 'claim':case 'finish':
+                return this.jobs.run(self,peers,command,'team' in command&&command.team?teamMap().get(command.team):undefined)
             case 'task-create':{
                 const target=resolve(command.to)
                 if(target===self)throw Error('Choose a different session')

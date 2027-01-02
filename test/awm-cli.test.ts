@@ -94,6 +94,64 @@ test('AWM rejects failed pane operations and avoids partial delivery when a peer
     assert.deepEqual(box.run(a,['team','list']),[{name:'core',members:[]}])
 })
 
+test('automatic work is scoped, pulled once when idle, and reviewed by a different peer', () => {
+    const sessions:any[]=[session(1),session(2),session(3),session(4,'/elsewhere')]
+    const box=new Mailbox(sessions,()=>{})
+    const run=(id:number,...args:string[])=>box.run(sessions[id-1],args) as any
+    assert.throws(()=>run(1,'run','--author','4','x'),/eligible/)
+    assert.throws(()=>run(1,'run','--team','none','x'),/Unknown team/)
+    assert.throws(()=>run(1,'run','--review','--review','x'),/option/)
+    run(1,'send','2','ordinary message')
+    assert.equal(run(2,'claim','1'),null)
+    run(1,'run','--author','2','--review','fix')
+    assert.throws(()=>run(4,'claim','1'),/leader/)
+    assert.throws(()=>run(4,'collect','1'),/Unknown job/)
+    assert.equal(run(3,'claim','1'),null)
+    sessions[1].state='working'
+    assert.equal(run(2,'claim','1'),null)
+    sessions[1].state='idle'
+    const first=run(2,'claim','1')
+    assert.equal(first.stage,'execute')
+    assert.equal(run(2,'claim','1'),null)
+    assert.throws(()=>run(3,'finish','1','done','spoof'),/inactive/)
+    assert.throws(()=>run(2,'finish','1','retry','wrong role'),/reviewers/)
+    run(2,'finish','1','done','patch')
+    assert.equal(run(2,'claim','1'),null)
+    assert.equal(run(3,'claim','1').stage,'review')
+    run(3,'finish','2','retry','missing test')
+    assert.equal(run(3,'claim','1'),null)
+    assert.equal(run(2,'claim','1').history[1].result,'missing test')
+    run(2,'finish','3','done','added test')
+    assert.equal(run(3,'claim','1').stage,'verify')
+    run(3,'finish','4','retry','still broken')
+    const result=run(1,'collect','1')
+    assert.equal(result.status,'failed')
+    assert.deepEqual(result.results.map((step:any)=>step.stage),['execute','review','fix','verify'])
+    assert.equal(run(2,'claim','1'),null)
+    assert.equal(run(2,'inbox')[0].read,false)
+})
+
+test('parallel work collects every result, rejects stale completions and never replays disconnected work',()=>{
+    const peers:any[]=[session(1),session(2),session(3)]
+    const box=new Mailbox(peers,()=>{})
+    const run=(id:number,...args:string[])=>box.run(peers[id-1],args) as any
+    run(1,'team','create','core');run(1,'team','add','core','2','3')
+    run(1,'parallel','core','check')
+    run(2,'claim','1');run(3,'claim','1')
+    run(2,'finish','1','fail','no')
+    assert.equal(run(1,'collect','1').status,'pending')
+    run(3,'finish','2','done','yes')
+    const result=run(1,'collect','1')
+    assert.equal(result.status,'failed')
+    assert.deepEqual(result.results.map((step:any)=>step.result),['no','yes'])
+    run(1,'run','cancel me');run(2,'claim','1')
+    assert.equal(run(1,'cancel','2').status,'cancelled')
+    assert.throws(()=>run(2,'finish','3','done','late'),/inactive/)
+    run(1,'run','next');run(2,'claim','1');box.detach(peers[1])
+    assert.equal(run(1,'collect','3').status,'failed')
+    assert.equal(run(3,'claim','1'),null)
+})
+
 test('AWM IPC authenticates each pane and returns JSON without terminal injection', async () => {
     const first = session(1), second = session(2)
     const sessions = [first, second] as any[]

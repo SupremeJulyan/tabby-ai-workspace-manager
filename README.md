@@ -143,6 +143,28 @@ awm team list
 
 `awm send 2 -` 从标准输入读取 UTF-8 文本。`awm inbox --read` 读取后标记为已读。`awm open` 在发起会话所在工作区打开新的 AI 窗格，`awm close` 只能关闭其他会话。任务和团队状态仅保存在内存中，按工作区隔离。`awm` 与 `arw` 使用不同的命令入口和权限，不能通过 `awm` 读写文件或执行命令。
 
+### 自动协作（主动启用）
+
+普通收件箱消息和 `task create` 不会唤醒 Agent。要让 Pi 自动接单，运行 `awm worker-path`，将输出的绝对路径填入工作会话的启动及恢复命令，例如 `pi -e "扩展绝对路径"` 和 `pi --continue -e "扩展绝对路径"`。使用支持 `agent_settled` 的 Pi（实测 1.11.0）。
+
+1. 在主会话运行 `awm list` 确认编号。例如主会话为 1，工作会话为 2、3。
+2. 在两个工作会话分别输入 `/awm-worker 1` 并确认。**主会话可以发起使用工作会话现有工具和权限的模型调用，并收到结果。** 请仅授权可信会话，审查者宜只开放读取工具。重启后需重新授权，`/awm-worker off` 停止接新任务。
+3. 在主会话运行以下命令。每次创建任务都会返回编号，`collect` 使用该编号，不是会话编号。
+
+```sh
+awm team create dev
+awm team add dev 2 3
+awm run --team dev --author 2 --review "修复折扣计算并检查舍入边界"
+awm collect 1 120
+awm parallel dev "独立检查边界条件，不修改文件"
+awm collect 2 120
+awm jobs
+```
+
+`run` 默认由第一个空闲、已授权的工作会话领取；`--author` 限定执行者。`--review` 需要另一会话审查，最多返修并复验一次。`parallel` 为每个其他团队成员分配相同任务，适合独立只读检查。没有接单的成员会让任务保持 `pending`；等待超时不取消任务。`awm cancel <编号>` 停止后续调度，不中断或回滚已开始的操作。任务仅存内存，每个主会话最多保留 12 项，关闭主会话后清除。Pi 自身的会话历史仍按其配置保存。
+
+其他 Agent 可在空闲时用 `awm claim <主会话编号>` 主动领取，用 `awm finish <assignment> done|retry|fail "结果"` 交回公开摘要（最多 4096 字节，`retry` 仅供审查者使用）。这些命令不注入终端输入。
+
 ## License
 
 [MIT](LICENSE)

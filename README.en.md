@@ -142,6 +142,24 @@ awm team list
 
 `awm send 2 -` reads UTF-8 text from standard input. `awm inbox --read` marks messages as read. `awm open` opens a new AI pane in the caller's workspace, and `awm close` can only close another session. Tasks and teams stay in memory and are scoped to the workspace. `awm` has a separate entry point and permissions from `arw`; it cannot read or write files or execute commands.
 
+### Opt-in automation
+
+Messages and `task create` never wake an agent. Run `awm worker-path` and use the printed absolute path in the Pi worker's startup and recovery commands: `pi -e "extension-path"` and `pi --continue -e "extension-path"`. Use Pi with `agent_settled` support (tested on 1.11.0).
+
+Check IDs with `awm list`. In workers 2 and 3, enter `/awm-worker 1` and confirm **only if you trust leader 1 to initiate model calls with that worker's tools and permissions and receive results**. Prefer read-only reviewer tools. Consent is session-only; `/awm-worker off` stops polling. In the leader:
+
+```sh
+awm team create dev
+awm team add dev 2 3
+awm run --team dev --author 2 --review "Fix discount rounding and check edge cases"
+awm collect 1 120
+awm parallel dev "Independently check edge cases without modifying files"
+awm collect 2 120
+awm jobs
+```
+
+Use the returned job IDs for `collect`. The first eligible idle worker claims `run` unless `--author` pins execution. Independent review allows one fix and recheck. Parallel work targets every other teammate; absent workers leave work pending. A timeout does not cancel. `awm cancel <id>` stops scheduling, not active model calls or edits. The leader retains up to 12 jobs in memory until it closes; Pi history follows Pi settings. Other agents can pull with `awm claim <leader-id>` when idle and return public results via `awm finish <assignment> done|retry|fail "summary"` (4096 UTF-8 bytes; retry is for reviewers only).
+
 ## License
 
 [MIT](LICENSE)
