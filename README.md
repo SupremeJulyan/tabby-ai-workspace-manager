@@ -6,8 +6,10 @@
 
 插件：`tabby-ai-workspace-manager` · 版本：`0.4.1` · [更新日志](CHANGELOG.md)
 
-![界面预览](docs/images/demo.png)
-![界面预览 2](docs/images/demo2.png)
+![工作区总览：远程主机、工作区、AI 会话、编辑器、主终端与 AI 终端窗格](docs/images/demo.png)
+![Git 变更审查：变更分组、并排差异、审查说明与发送到 AI 会话](docs/images/demo2.png)
+![AI CLI 预设：Codex、Claude Code、Pi、Gemini CLI 等预设与自定义配置](docs/images/demo3.png)
+![布局与小屏模式：文件/AI 终端布局、打开文件上限与窗格比例](docs/images/demo4.png)
 
 ## 安装
 

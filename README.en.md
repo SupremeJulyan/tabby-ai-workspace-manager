@@ -6,8 +6,10 @@ Add any local, WSL, or SSH workspace to AI workspaces. AI terminals automaticall
 
 Package: `tabby-ai-workspace-manager` · Version: `0.4.1` · [Changelog](CHANGELOG.md)
 
-![Interface preview](docs/images/demo.png)
-![Interface preview 2](docs/images/demo2.png)
+![Workspace overview: remote hosts, workspaces, AI sessions, editor, main terminal, and AI terminal panes](docs/images/demo.png)
+![Git change review: change groups, side-by-side diff, review note, and send to AI session](docs/images/demo2.png)
+![AI CLI presets: Codex, Claude Code, Pi, Gemini CLI, and custom configuration](docs/images/demo3.png)
+![Layout and small-screen mode: file/AI terminal layout, open-file limit, and pane proportions](docs/images/demo4.png)
 
 ## Installation
 
