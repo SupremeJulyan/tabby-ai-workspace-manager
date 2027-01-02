@@ -1,6 +1,7 @@
 import { chmod, lstat, mkdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
+import { manageAwmSkill } from '../awm-cli/skill-install'
 import { ensureUserCli } from './user-cli'
 import { installWindowsCli, uninstallWindowsCli, type UserPathStore } from './windows-cli'
 import { cleanupLegacyPlaceholders } from './legacy-cleanup'
@@ -67,6 +68,7 @@ export async function installUserCli(source:string,home=homedir(),path=process.e
     if(platform==='win32')await installWindowsCli(source,home,options.userPath)
     else await ensureUserCli(source,home,platform)
     await companion(source,home,platform)
+    await manageAwmSkill(source,home).catch(error=>console.warn('AWM skill:',error.message))
     if(platform==='win32')return
     if(path.split(delimiter).includes(join(home,'.local/bin')))return
     for(const [file,content] of await configs(home)){
@@ -77,6 +79,7 @@ export async function installUserCli(source:string,home=homedir(),path=process.e
     }
 }
 export async function uninstallUserCli(source:string,home=homedir(),options:CliInstallOptions={}):Promise<void> {
+    await manageAwmSkill(source,home,true).catch(error=>console.warn('AWM skill:',error.message))
     await companion(source,home,options.platform??process.platform,true)
     if((options.platform??process.platform)==='win32')return uninstallWindowsCli(source,home,options.userPath)
     const command=join(home,'.local/bin/arw')

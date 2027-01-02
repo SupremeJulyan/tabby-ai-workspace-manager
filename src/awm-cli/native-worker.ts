@@ -19,20 +19,26 @@ async function main(){
         state('blocked')
         const me=await request(['status']) as {id:number}
         console.log(`AWM ${agent} worker #${me.id} · ${process.cwd()}\n${file}`)
-        leader=(await ui.question('Trusted leader ID (blank to exit): ',{signal:controller.signal})).trim()
-        if(!leader)return
-        if(!/^[1-9]\d*$/.test(leader))throw Error('Invalid leader')
-        const peer=await request(['status',leader]) as {name:string;self:boolean}
-        if(peer.self)throw Error('Choose another session')
-        const label=peer.name.replace(/[\x00-\x1f\x7f-\x9f]/g,' ')
-        console.log(`Allow ${label} #${leader} to start ${agent} jobs with this account, local context and tools, and receive public results? Model charges may apply.`)
-        if(await ui.question('Type YES to approve for this session: ',{signal:controller.signal})!=='YES')return
+        const parent=await request(['leader']) as {id:number;self:boolean}|null
+        if(parent&&!parent.self&&String(parent.id)===process.env.AWM_LEADER_ID){
+            leader=String(parent.id)
+            console.log(`AWM: following launching session #${leader}.`)
+        }else{
+            leader=(await ui.question('Trusted leader ID (blank to exit): ',{signal:controller.signal})).trim()
+            if(!leader)return
+            if(!/^[1-9]\d*$/.test(leader))throw Error('Invalid leader')
+            const peer=await request(['status',leader]) as {name:string;self:boolean}
+            if(peer.self)throw Error('Choose another session')
+            const label=peer.name.replace(/[\x00-\x1f\x7f-\x9f]/g,' ')
+            console.log(`Allow ${label} #${leader} to start ${agent} jobs with this account, local context and tools, and receive public results? Model charges may apply.`)
+            if(await ui.question('Type YES to approve for this session: ',{signal:controller.signal})!=='YES')return
+        }
     }finally{ui.close()}
     console.log('Waiting for assignments. Ctrl+C to stop.')
     state('idle')
     while(!controller.signal.aborted){
         await sleep(1500,undefined,{signal:controller.signal})
-        const job=await request(['claim',leader]) as Assignment|null
+        const job=await request(['claim',leader,agent]) as Assignment|null
         if(!job)continue
         state('working')
         console.log(`Assignment ${job.assignment} · ${job.stage}`)

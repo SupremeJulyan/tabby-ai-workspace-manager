@@ -144,7 +144,11 @@ awm team list
 
 ### Opt-in automation
 
-Messages and `task create` never wake an agent. Run `awm worker-path` and use the printed absolute path in the Pi worker's startup and recovery commands: `pi -e "extension-path"` and `pi --continue -e "extension-path"`. Use Pi with `agent_settled` support (tested on 1.11.0).
+Ask the leader to launch a configured Pi peer by name and delegate a check. `awm open DeepSeek` automatically attaches the Pi extension and binds the new pane to the caller, without entering a session ID or confirming in the child. Dedicated native workers also follow their creator. This uses the child’s own permissions and model budget. The binding does not survive recovery, cross workspaces or allow recursive delegation. Use `/awm-worker off` to stop Pi polling. Messages and `task create` never wake an agent.
+
+The CLI installs `~/.agents/skills/awm-cli/SKILL.md` without overwriting existing skills or editing projects. `awm guide` prints the guide, `awm agents` lists configuration names, and `awm workers` lists recently polling idle workers for this leader, not ordinary chats. Native Pi and Claude receive additive startup guidance unless opted out.
+
+Only for **manual enrollment** of an existing Pi session, run `awm worker-path` and use the printed absolute path in the Pi worker's startup and recovery commands: `pi -e "extension-path"` and `pi --continue -e "extension-path"`. Use Pi with `agent_settled` support (tested on 1.11.0).
 
 Check IDs with `awm list`. In workers 2 and 3, enter `/awm-worker 1` and confirm **only if you trust leader 1 to initiate model calls with that worker's tools and permissions and receive results**. Prefer read-only reviewer tools. Consent is session-only; `/awm-worker off` stops polling. In the leader:
 
@@ -162,7 +166,7 @@ Use the returned job IDs for `collect`. The first eligible idle worker claims `r
 
 ### Dedicated local workers for other CLIs
 
-Run `awm worker-path native`. In Add AI, use `node "absolute-worker-path" codex "absolute-path-to-codex"` for startup and recovery. Choose `codex`, `claude`, `gemini`, `copilot` or `opencode` and a trusted matching native executable or Node entry such as `gemini.js`, not a shell shim. Enter the trusted leader ID and type `YES` each time. Ctrl+C stops the worker.
+Run `awm worker-path native`. In Add AI, use `node "absolute-worker-path" codex "absolute-path-to-codex"` for startup and recovery. Choose `codex`, `claude`, `gemini`, `copilot` or `opencode` and a trusted matching native executable or Node entry such as `gemini.js`, not a shell shim. Only independently launched panes require entering a trusted leader ID and typing `YES`. Ctrl+C stops the worker.
 
 Each assignment starts a fresh non-interactive CLI process for analysis or review, not a turn in an existing chat. Account settings and costs apply. Restricted tool flags or plan mode are not a sandbox. Authenticate and trust the local directory yourself first. Use an edit-enabled Pi worker for changes.
 

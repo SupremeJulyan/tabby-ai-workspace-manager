@@ -78,7 +78,7 @@ export class AiLauncherService {
         revealAiPane(app,split,tab)
     }
     /** Launch the command configured under Settings → ARW → AI CLI. */
-    async launchConfigured (selection: WorkspaceSelection, agentId?:string): Promise<BaseTerminalTabComponent<any>|undefined> {
+    async launchConfigured (selection: WorkspaceSelection, agentId?:string,leaderId?:number): Promise<BaseTerminalTabComponent<any>|undefined> {
         if(!this.hasAiTerminalSlot())return
         const agents=configuredAiCommands(this.config.store.omw)
         const configured=agentId?agents.find(agent=>agent.id===agentId):agents[0]
@@ -152,6 +152,7 @@ export class AiLauncherService {
             const env: Record<string,string> = {
                 PATH: currentCliPath(join(__dirname,'arw.cjs'),shellPathEnvironment(shell)),
                 ...this.registry.collaboration?.environment(),
+                ...(leaderId&&shellFamily(shell)!=='wsl'?{AWM_LEADER_ID:String(leaderId)}:{}),
                 ARW_SESSION_WORKSPACE_ID: workspace.id,
                 ARW_WORKSPACE_ROOT: workspace.root, ARW_WORKSPACE_NAME: workspace.titleName??workspace.name,
                 ARW_WORKSPACE_KIND: workspace.kind, ARW_AI_FRESH_START: '1', ARW_PANE_LAYOUT:paneLayout(this.config.store.omw?.aiLayout),

@@ -90,6 +90,7 @@ export function prepareAiRecovery(terminal:AgentTerminal,storageRoot:string,cliS
     delete recoveredEnv.ARW_AI_FRESH_START
     delete recoveredEnv.AWM_TOKEN
     delete recoveredEnv.AWM_WINDOW
+    delete recoveredEnv.AWM_LEADER_ID
     if(configuredResumeArgs!=null&&(!Array.isArray(configuredResumeArgs)||configuredResumeArgs.some(arg=>typeof arg!=='string')))throw new Error(t('恢复会话参数必须是字符串数组'))
     const explicit=configuredResumeArgs!=null
     const savedExplicit=configuredResumeArgs===undefined&&env.ARW_AI_RECOVERY_CONFIGURED==='1'

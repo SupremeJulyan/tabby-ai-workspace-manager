@@ -11,7 +11,10 @@ const instructions={
 // from the leader approved in this Pi session can trigger a native agent turn.
 export default function worker(pi){
     let timer,active,epoch=0,polling=false
-    const stop=()=>{ clearInterval(timer);timer=undefined;epoch++ }
+    const stop=()=>{
+        if(timer)void Promise.resolve().then(()=>request(['unready'])).catch(()=>{})
+        clearInterval(timer);timer=undefined;epoch++
+    }
     const report=async(job,outcome,text,ctx)=>{
         try{await request(['finish',String(job.assignment),outcome,text])}
         catch(error){stop();ctx.ui.notify(`AWM stopped: ${error.message}`,'error')}
@@ -22,7 +25,7 @@ export default function worker(pi){
         polling=true
         try{
             if(!idle(ctx))return
-            const job=await request(['claim',leader])
+            const job=await request(['claim',leader,'pi'])
             if(!job)return
             if(generation!==epoch||!idle(ctx))return await report(job,'fail','Worker no longer idle',ctx)
             active=job
@@ -38,6 +41,18 @@ export default function worker(pi){
             ctx.ui.notify(`AWM stopped: ${error.message}`,'error')
         }finally{polling=false}
     }
+    const start=(ctx,leader,generation)=>{
+        timer=setInterval(()=>poll(ctx,leader,generation),1500)
+        timer.unref?.()
+        ctx.ui.notify(`AWM: accepting jobs from #${leader}. /awm-worker off to stop.`,'info')
+    }
+    // The creating Tabby window must confirm the parent binding over IPC. An
+    // inherited variable alone never authorizes an existing pane or a restored chat.
+    pi.on('session_start',async(_event,ctx)=>{
+        if(epoch||timer||!ctx.hasUI||!process.env.AWM_LEADER_ID||!process.env.AWM_TOKEN)return
+        const peer=await request(['leader'])
+        if(!epoch&&peer&&!peer.self&&String(peer.id)===process.env.AWM_LEADER_ID)start(ctx,String(peer.id),epoch)
+    })
     pi.registerCommand('awm-worker',{
         description:'Accept automatic jobs from one trusted session ID, or stop with off',
         handler:async(args,ctx)=>{
@@ -50,9 +65,7 @@ export default function worker(pi){
             const generation=epoch
             const peer=await request(['status',leader])
             if(peer.self||!await ctx.ui.confirm('Enable automatic AWM work?',`Trust ${peer.name} #${leader} to start tasks with this Pi session’s tools and permissions and receive public results? Only approve a trusted leader.`)||generation!==epoch)return
-            timer=setInterval(()=>poll(ctx,leader,generation),1500)
-            timer.unref?.()
-            ctx.ui.notify(`AWM: accepting jobs from #${leader}. /awm-worker off to stop.`,'info')
+            start(ctx,leader,generation)
         }
     })
     // agent_end also fires before automatic retries. Read only the settled branch.

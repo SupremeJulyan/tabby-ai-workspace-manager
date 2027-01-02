@@ -15,7 +15,7 @@ test('Pi worker requires consent, avoids drafts, and forwards only explicitly ma
             if(!data.includes('\n'))return
             const {args}=JSON.parse(data)
             calls.push(args)
-            const result=args[0]==='status'?{id:1,name:'Leader',self:false}:
+            const result=['status','leader'].includes(args[0])?{id:1,name:'Leader',self:false}:
                 args[0]==='claim'?{job:7,assignment:42,text:'Check',stage:'execute',history:[]}:{status:'done'}
             socket.end(JSON.stringify({result}))
         })
@@ -39,9 +39,19 @@ test('Pi worker requires consent, avoids drafts, and forwards only explicitly ma
     draft='';await poll();await poll()
     assert.equal(turns.length,1)
     assert.equal(turns[0].options.triggerTurn,true)
-    assert.deepEqual(calls.at(-1),['claim','1'])
+    assert.deepEqual(calls.at(-1),['claim','1','pi'])
     await listeners.agent_settled({aborted:false},ctx)
     assert.deepEqual(calls.at(-1),['finish','42','done','passed'])
     await command('off',ctx);await poll()
     assert.equal(calls.length,4)
+    // A new extension instance launched by awm open starts without terminal input.
+    allow=false
+    process.env.AWM_LEADER_ID='1'
+    t.after(()=>{delete process.env.AWM_LEADER_ID})
+    worker({on:(name,fn)=>listeners[name]=fn,registerCommand(){},
+        sendMessage:(message,options)=>turns.push({message,options})})
+    await listeners.session_start({},ctx)
+    await poll()
+    assert.equal(turns.length,2)
+    assert.deepEqual(calls.at(-1),['claim','1','pi'])
 })

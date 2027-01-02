@@ -3,6 +3,8 @@ export const help = `awm — Tabby AI session collaboration
 Run inside an AI pane opened by AI Workspace Manager.
 Commands are scoped to this Tabby window and workspace. Output is JSON.
 
+  awm guide                    Print the awm-cli collaboration skill
+  awm workers                  Show peers actively polling for your jobs
   awm list                     List live peers, including yourself
   awm status [session-id]      Show a session (default: yourself)
   awm link <session-id>        Request Tabby approval for direct cross-workspace collaboration
@@ -14,7 +16,8 @@ Commands are scoped to this Tabby window and workspace. Output is JSON.
   awm inbox [--read]           List messages, optionally mark them as read
   awm reply <message-id> <text>  Reply to the sender of an inbox message
   awm wait [seconds]           Wait for unread messages (default 30, max 300)
-  awm open [agent]             Open another AI pane in this workspace
+  awm agents                   List configured agent names (not commands)
+  awm open [agent]             Open a pane; new Pi and dedicated workers follow you automatically
   awm close <session-id>       Close another AI pane in this workspace
   awm task create --to <id> <text>  Create a task for a peer
   awm task list                List tasks in this workspace
@@ -38,6 +41,7 @@ commands or prompts. Read them with awm inbox; closing a pane clears its inbox.`
 export const maxMessageBytes = 4096
 export type Command =
     | { action:'list' }
+    | { action:'workers'|'unready'|'agents'|'leader' }
     | { action:'links' }
     | { action:'link'|'unlink'; id:number }
     | { action:'status'; id?:number }
@@ -55,7 +59,8 @@ export type Command =
     | { action:'parallel'; team:string; text:string }
     | { action:'jobs' }
     | { action:'collect'; id:number; seconds:number }
-    | { action:'cancel'|'claim'; id:number }
+    | { action:'cancel'; id:number }
+    | { action:'claim'; id:number; adapter?:string }
     | { action:'finish'; id:number; outcome:'done'|'retry'|'fail'; text:string }
     | { action:'team-create'; name:string }
     | { action:'team-list' }
@@ -81,7 +86,7 @@ function name(value:string):string {
 export function parse(args:string[]):Command {
     const [action,value,...rest]=args
     switch(action){
-        case 'list':case 'links': if(args.length===1)return {action};break
+        case 'list':case 'links':case 'workers':case 'unready':case 'agents':case 'leader': if(args.length===1)return {action};break
         case 'link':case 'unlink':if(args.length===2)return {action,id:number(value)};break
         case 'status': if(!rest.length)return {action,id:value===undefined?undefined:number(value)};break
         case 'focus': if(args.length===2)return {action,id:number(value)};break
@@ -123,7 +128,11 @@ export function parse(args:string[]):Command {
             if(rest.length<2&&seconds<=300)return {action,id:number(value),seconds}
             break
         }
-        case 'claim':case 'cancel':if(args.length===2)return {action,id:number(value)};break
+        case 'claim':
+            if(args.length===3&&['pi','codex','claude','gemini','copilot','opencode'].includes(rest[0]))return {action,id:number(value),adapter:rest[0]}
+            if(args.length===2)return {action,id:number(value)}
+            break
+        case 'cancel':if(args.length===2)return {action,id:number(value)};break
         case 'finish':{
             const [outcome,...result]=rest
             if(outcome==='done'||outcome==='retry'||outcome==='fail')return {action,id:number(value),outcome,text:message(result.join(' '))}

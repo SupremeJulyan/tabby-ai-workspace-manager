@@ -16,14 +16,17 @@ export class Mailbox {
     private tasks:Task[]=[]
     private teams=new Map<string,Map<string,Set<number>>>()
     private jobs=new Jobs()
+    // A live pane, even an idle one, is not evidence of consent to receive jobs.
+    private polling=new WeakMap<AiSession,{leader:number;adapter:string;until:number}>()
     private links=new Map<AiSession,Set<AiSession>>()
     private pendingLink?:{from:AiSession;to:AiSession;cancelled:boolean}
     private nextId=1
     private nextTaskId=1
     constructor(private sessions:AiSession[], private focus:(item:AiSession)=>void,
-        private open:(item:AiSession,agent?:string)=>Promise<void>=()=>{throw Error('Opening AI panes is unavailable')},
+        private open:(item:AiSession,agent?:string)=>Promise<number|void>=()=>{throw Error('Opening AI panes is unavailable')},
         private close:(item:AiSession)=>Promise<void>=()=>{throw Error('Closing AI panes is unavailable')},
-        private approve:(from:AiSession,to:AiSession)=>Promise<boolean>=async()=>false){}
+        private approve:(from:AiSession,to:AiSession)=>Promise<boolean>=async()=>false,
+        private names:()=>string[]=()=>[]){}
 
     private async link(from:AiSession,to:AiSession):Promise<{linked:number}> {
         if(this.pendingLink)throw Error('Another approval is pending')
@@ -45,6 +48,7 @@ export class Mailbox {
         if(this.pendingLink?.from===item||this.pendingLink?.to===item)this.pendingLink.cancelled=true
         for(const peer of this.links.get(item)??[])this.links.get(peer)?.delete(item)
         this.links.delete(item)
+        this.polling.delete(item)
         this.jobs.detach(item.id)
         this.boxes.delete(item)
         const key=workspaceKey(paneWorkspace(item.terminal))
@@ -94,7 +98,11 @@ export class Mailbox {
             return teams
         }
         const teamInfo=(name:string,members:Set<number>)=>({name,members:[...members].sort((a,b)=>a-b)})
+        const leader=Number(self.terminal.profile.options.env.AWM_LEADER_ID)
+        if(leader&&['open','link','run','parallel','task-create'].includes(command.action))throw Error('Workers cannot delegate recursively')
         switch(command.action){
+            case 'leader':return leader?info(resolve(leader)):null
+            case 'agents':return this.names()
             case 'list':return peers.map(info)
             case 'links':return linked.map(info)
             case 'link':{
@@ -107,6 +115,8 @@ export class Mailbox {
                 if(pending&&((pending.from===self&&pending.to.id===command.id)||(pending.to===self&&pending.from.id===command.id)))pending.cancelled=true
                 const target=resolve(command.id,linked)
                 this.links.get(self)?.delete(target);this.links.get(target)?.delete(self)
+                if(this.polling.get(target)?.leader===self.id)this.polling.delete(target)
+                if(this.polling.get(self)?.leader===target.id)this.polling.delete(self)
                 this.jobs.revoke(self.id,target.id)
                 return {unlinked:target.id}
             }
@@ -117,7 +127,7 @@ export class Mailbox {
                 return info(item)
             }
             case 'open':{
-                return this.open(self,command.agent).then(()=>({opened:true,agent:command.agent??null}))
+                return this.open(self,command.agent).then(id=>({opened:true,agent:command.agent??null,...(id?{id}:{})}))
             }
             case 'close':{
                 const item=resolve(command.id)
@@ -142,7 +152,22 @@ export class Mailbox {
                 const sent=targets.map(target=>({id:this.deliver(self,target,command.text),to:target.id}))
                 return {sent}
             }
-            case 'claim':case 'finish':return this.jobs.run(self,direct,command)
+            case 'workers':return peers.flatMap(peer=>{
+                const offer=this.polling.get(peer)
+                return offer&&offer.leader===self.id&&offer.until>Date.now()&&['idle','done'].includes(peer.state)
+                    ?[{id:peer.id,name:peer.agent,adapter:offer.adapter,analysisOnly:offer.adapter!=='pi'}]:[]
+            })
+            case 'unready':this.polling.delete(self);return {ready:false}
+            case 'claim':{
+                if(leader&&leader!==command.id)throw Error('Worker is bound to its launching session')
+                const assignment=this.jobs.run(self,leader?peers:direct,command)
+                this.polling.delete(self)
+                if(!assignment&&command.adapter&&['idle','done'].includes(self.state)){
+                    this.polling.set(self,{leader:command.id,adapter:command.adapter,until:Date.now()+5000})
+                }
+                return assignment
+            }
+            case 'finish':return this.jobs.run(self,direct,command)
             case 'run':case 'parallel':case 'jobs':case 'collect':case 'cancel':{
                 // A link never adds a peer to implicit scheduling, teams or broadcasts.
                 const remote=command.action==='run'&&linked.find(peer=>peer.id===command.author)

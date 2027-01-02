@@ -50,10 +50,11 @@ function configuredRoot(terminal:BaseTerminalTabComponent<any>):string|undefined
 @Injectable()
 export class WorkspaceRegistry {
     readonly aiSessions=new AiSessions()
-    private aiLauncher?: (selection:WorkspaceSelection,agent?:string)=>Promise<BaseTerminalTabComponent<any>|undefined>
+    private aiLauncher?: (selection:WorkspaceSelection,agent:string|undefined,leader:number)=>Promise<BaseTerminalTabComponent<any>|undefined>
+    private agentNames:()=>string[]=()=>[]
     readonly collaboration=new Collaboration(this.aiSessions.list,item=>this.zone.run(()=>this.focusSession(item)),
         (item,agent)=>this.openSession(item,agent),item=>this.closeSession(item),
-        (from,to)=>this.zone.run(()=>this.approveLink(from,to)))
+        (from,to)=>this.zone.run(()=>this.approveLink(from,to)),()=>this.agentNames())
     private async approveLink(from:AiSession,to:AiSession):Promise<boolean> {
         if(!this.platform)return false
         const describe=(item:AiSession)=>`#${item.id} ${item.agent} · ${item.location}`.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g,' ')
@@ -63,13 +64,16 @@ export class WorkspaceRegistry {
         return result.response===1
     }
     readonly sessionFocused=new Subject<WorkspaceSelection>()
-    setAiLauncher(launcher:NonNullable<WorkspaceRegistry['aiLauncher']>):void {this.aiLauncher=launcher}
-    private async openSession(item:AiSession,agent?:string):Promise<void> {
+    setAiLauncher(launcher:NonNullable<WorkspaceRegistry['aiLauncher']>,names:()=>string[]):void {
+        this.aiLauncher=launcher;this.agentNames=names
+    }
+    private async openSession(item:AiSession,agent?:string):Promise<number|undefined> {
         const selection=this.get(item.terminal)
         if(!selection?.workspace)throw Error('Session has no workspace')
         if(!this.aiLauncher)throw Error('AI launcher is unavailable')
-        const tab=await this.zone.run(()=>this.aiLauncher!(selection,agent))
+        const tab=await this.zone.run(()=>this.aiLauncher!(selection,agent,item.id))
         if(!tab)throw Error('Could not open AI pane. Check configuration and pane limit.')
+        return this.aiSessions.list.find(peer=>peer.terminal===tab)?.id
     }
     private async closeSession(item:AiSession):Promise<void> {
         const tab=item.terminal as typeof item.terminal & {effectivelyPinned?:boolean}

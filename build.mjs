@@ -43,6 +43,7 @@ for (const output of Object.values(result.metafile.outputs)) {
     }
 }
 await mkdir(new URL('dist/', import.meta.url), { recursive: true })
+await cp(new URL('skills/awm-cli/',import.meta.url),new URL('dist/skills/awm-cli/',import.meta.url),{recursive:true})
 await cp(new URL('.build/', import.meta.url), new URL('dist/', import.meta.url), {recursive:true,filter:source=>!source.endsWith('.js')})
 await copyFile(new URL('src/arw-ai-cli/opencode-status.mjs',import.meta.url),new URL('dist/opencode-status.mjs',import.meta.url))
 await writeFile(new URL('dist/opencode-tui.json',import.meta.url),JSON.stringify({plugin:['./opencode-status.mjs']}))

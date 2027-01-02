@@ -173,11 +173,27 @@ function wslArguments (args:string[],tokens:string[],env:Record<string,string>={
     return prefix
 }
 
+// Keep the saved command pristine. Only augment native interactive launches that
+// support additive context, never replace an explicit system prompt or skill opt-out.
+export function withAwmGuide(tokens:string[],env:Record<string,string>={}):string[]{
+    if(!env.ARW_AGENT_COMMAND||!env.ARW_WORKSPACE_ROOT||!tokens.length)return tokens
+    const agent=aiExecutableName(tokens[0])
+    if(!['pi','claude','claude-code'].includes(agent))return tokens
+    if(env.AWM_LEADER_ID){
+        if(agent!=='pi'||tokens.some(token=>/^(?:--|-p|--print|--version|--help)$/.test(token)||/(?:^|[\\/])awm-pi-worker\.mjs$/i.test(token)))return tokens
+        return [...tokens,'-e',join(__dirname,'awm-pi-worker.mjs')]
+    }
+    if(tokens.some(token=>/^(?:--|--no-skills|-ns|--bare|-p|--print|--version|--help|--system-prompt(?:-file)?|--append-system-prompt(?:-file)?)(?:=|$)/.test(token)))return tokens
+    if(tokens[1]&&!tokens[1].startsWith('-'))return tokens
+    const hint='Tabby AWM leader: for multi-agent work, use the awm-cli skill or run awm guide. Check awm workers. When asked to launch or delegate to another agent, use awm agents and awm open by name. New Pi workers automatically follow you, no manual authorization. Wait for readiness, delegate and verify results. Never recursively delegate worker assignments.'
+    return [...tokens,'--append-system-prompt',hint]
+}
+
 /** Build a shell invocation that starts the AI CLI inside the selected shell. */
 export function shellCommand (shell:ShellCommand,agentArgs:string[]):ShellCommand {
     const family=shellFamily(shell)
     const args=shell.args.slice()
-    const tokens=agentArgs.slice()
+    const tokens=family==='wsl'?agentArgs.slice():withAwmGuide(agentArgs,shell.env)
     let invocation:string[]
     switch (family) {
         case 'powershell': invocation=powershellArguments(args,tokens); break
@@ -202,7 +218,8 @@ export function replaceShellArguments (shell:ShellCommand,agentArgs:string[]):Sh
         if (candidates.includes(shell.args[position].toLowerCase())) { index=position; break }
     }
     if (index<0) return shellCommand(shell,agentArgs)
-    const replacement=family==='powershell'?powershellLine(agentArgs):family==='cmd'?cmdLine(agentArgs):`exec ${posixLine(agentArgs,shellName(shell)==='fish')}`
+    const guided=withAwmGuide(agentArgs,shell.env)
+    const replacement=family==='powershell'?powershellLine(guided):family==='cmd'?cmdLine(guided):`exec ${posixLine(guided,shellName(shell)==='fish')}`
     const command=replacement
     const prefix=shell.args.slice(0,index+1)
     return {command:shell.command,args:prefix.concat([command]),env:shell.env,shellType:shell.shellType}

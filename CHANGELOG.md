@@ -2,6 +2,9 @@
 
 ## 未发布
 
+- 新增 `awm-cli` Skill、`awm guide`、`awm agents` 和 `awm workers`。主会话可发现已配置的 Agent 和正在接单的工作者。
+- `awm open` 新建的同工作区 Pi 及专用工作窗格自动跟随发起者，无需手动输入编号或确认。已有会话不自动接入，重启后不继承绑定。
+
 - `awm` 新增空闲接单、团队并行、结果收集、取消和独立审查。审查要求修改时，由原执行者返修、原审查者复验，最多一轮。
 - 随包提供 Pi 工作扩展和 Codex、Claude Code、Gemini CLI、Copilot CLI、OpenCode 专用本地工作窗格。需明确授权主会话，默认关闭。普通消息不触发模型调用。
 - 新增 `awm link`、`links` 和 `unlink`。跨工作区直接消息和定向作业需 Tabby 弹窗授权，不扩大广播、团队、文件或窗格操作权限。

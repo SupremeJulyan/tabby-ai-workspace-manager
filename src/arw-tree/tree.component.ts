@@ -1030,10 +1030,10 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             else {this.resetVisibleState();void this.refresh(true)}
         })
         this.subscription.add(this.projectStore?.changed?.subscribe(()=>this.render()))
-        registry.setAiLauncher?.((selection,agent)=>{
+        registry.setAiLauncher?.((selection,agent,leader)=>{
             const id=this.resolveAiAgent(agent)
-            return this.ai.launchConfigured(selection,id)
-        })
+            return this.ai.launchConfigured(selection,id,leader)
+        },()=>this.aiAgents.map(aiDisplayName))
         this.subscription.add(registry.aiSessions?.changed.subscribe(()=>this.render()))
         this.subscription.add(registry.sessionFocused?.subscribe(({workspace})=>{
             if(!workspace||this.terminalMode)return
@@ -1162,7 +1162,8 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
         const agents=this.aiAgents
         if(!agent)return agents[0]?.id
         const query=agent.toLocaleLowerCase()
-        const match=agents.find(item=>item.id===agent||aiDisplayName(item).toLocaleLowerCase()===query||aiName(item.command).toLocaleLowerCase()===query)
+        const match=agents.find(item=>item.id===agent)??agents.find(item=>aiDisplayName(item).toLocaleLowerCase()===query)
+            ??agents.find(item=>aiName(item.command).toLocaleLowerCase()===query)
         if(!match)throw Error('No such AI configuration')
         return match.id
     }
