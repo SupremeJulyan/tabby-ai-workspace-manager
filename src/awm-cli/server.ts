@@ -10,8 +10,9 @@ export class Collaboration {
     private readonly server=createServer(socket=>this.accept(socket))
     private readonly mailbox:Mailbox
     constructor(sessions:AiSession[],focus:(item:AiSession)=>void,
-        open?:(item:AiSession,agent?:string)=>Promise<void>,close?:(item:AiSession)=>Promise<void>){
-        this.mailbox=new Mailbox(sessions,focus,open,close)
+        open?:(item:AiSession,agent?:string)=>Promise<void>,close?:(item:AiSession)=>Promise<void>,
+        approve?:(from:AiSession,to:AiSession)=>Promise<boolean>){
+        this.mailbox=new Mailbox(sessions,focus,open,close,approve)
         this.server.maxConnections=32
         this.server.on('error',error=>console.warn('AWM IPC:',error.message))
     }

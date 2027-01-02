@@ -160,6 +160,18 @@ awm jobs
 
 Use the returned job IDs for `collect`. The first eligible idle worker claims `run` unless `--author` pins execution. Independent review allows one fix and recheck. Parallel work targets every other teammate; absent workers leave work pending. A timeout does not cancel. `awm cancel <id>` stops scheduling, not active model calls or edits. The leader retains up to 12 jobs in memory until it closes; Pi history follows Pi settings. Other agents can pull with `awm claim <leader-id>` when idle and return public results via `awm finish <assignment> done|retry|fail "summary"` (4096 UTF-8 bytes; retry is for reviewers only).
 
+### Dedicated local workers for other CLIs
+
+Run `awm worker-path native`. In Add AI, use `node "absolute-worker-path" codex "absolute-path-to-codex"` for startup and recovery. Choose `codex`, `claude`, `gemini`, `copilot` or `opencode` and a trusted matching native executable or Node entry such as `gemini.js`, not a shell shim. Enter the trusted leader ID and type `YES` each time. Ctrl+C stops the worker.
+
+Each assignment starts a fresh non-interactive CLI process for analysis or review, not a turn in an existing chat. Account settings and costs apply. Restricted tool flags or plan mode are not a sandbox. Authenticate and trust the local directory yourself first. Use an edit-enabled Pi worker for changes.
+
+### Cross-workspace consent
+
+Within one Tabby window, obtain the target ID with `awm status`, then request `awm link 5` from the other pane. Check both identities and directories in Tabby's native dialog. Consent defaults to cancel and expires after 25 seconds. `awm links` lists approved peers. Either side can `awm unlink <peer-id>`, or close its pane to revoke access.
+
+Only explicit status, send, reply and `awm run --author 5 "Check API compatibility"` cross the boundary. Worker consent is still required. Lists, broadcasts, teams, automatic selection, pane controls and `arw` permissions are not extended. Revoking stops scheduling but does not undo work or recall messages.
+
 ## License
 
 [MIT](LICENSE)

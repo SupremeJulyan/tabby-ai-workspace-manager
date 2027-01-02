@@ -7,7 +7,7 @@ export function request(args:string[]):Promise<unknown>{
     const path=socketPath(AWM_WINDOW)
     return new Promise((resolve,reject)=>{
         const socket=connect(path,()=>socket.write(JSON.stringify({token:AWM_TOKEN,args})+'\n'))
-        socket.setTimeout(['open','close'].includes(args[0])?30000:5000,()=>socket.destroy(Error('AWM timed out')))
+        socket.setTimeout(['open','close','link'].includes(args[0])?30000:5000,()=>socket.destroy(Error('AWM timed out')))
         let data=''
         socket.setEncoding('utf8').on('data',chunk=>{
             data+=chunk

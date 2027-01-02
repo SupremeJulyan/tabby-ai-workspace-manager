@@ -56,6 +56,7 @@ const notices = 'Bundled ARW code is MIT licensed. Copyright (c) 2026 Julyan. Se
 await writeFile(new URL('dist/THIRD_PARTY_LICENSES.txt', import.meta.url), notices)
 await writeFile(new URL('THIRD_PARTY_NOTICES.md', import.meta.url), notices)
 await build({entryPoints:['src/awm-cli/pi-worker.mjs'],outfile:'dist/awm-pi-worker.mjs',bundle:true,platform:'node',format:'esm',target:'node22'})
+await build({entryPoints:['.build/awm-cli/native-worker.js'],outfile:'dist/awm-native-worker.cjs',bundle:true,platform:'node',format:'cjs',target:'node18'})
 const commands=['arw','awm']
 for(const command of commands)await build({
     absWorkingDir: directory,

@@ -8,7 +8,7 @@
 |---|---|
 | 实测 `0a5c686` 之后所有提交，修复 bug，统一 UI 风格 | 已完成并提交（`c9193c9`、`8bb10a3`、`b0c5551`） |
 | 把网关模型配置到主流 Agent CLI 并实测 | 已完成（Pi、Codex、Claude Code、Gemini CLI、Copilot CLI、OpenCode） |
-| 等 CI 全通过后升级版本、更新 changelog、提交推送、打包安装 | 0.4.0 已发布并安装；当前后续改动尚未重新打包 |
+| 等 CI 全通过后升级版本、更新 changelog、提交推送、打包安装 | 0.4.0 已安装；后续功能按提交验证、打包，未创建 GitHub Release |
 | 添加 AI 支持自定义显示名称 | 已完成并提交（`e31eb4b`） |
 | `gw1214` 是什么，为什么更新它 | 已解释；以后只更新常规 Tabby，不主动更新 `gw1214` |
 | 现在怎么进行 AI 协作 | 已解释人工协作流程，并新增 `awm` CLI |
@@ -26,11 +26,16 @@
 - [x] `awm broadcast <text>`：向同工作区多个会话广播消息。
 - [x] `awm task create/list/done`：任务分配与状态跟踪（内存状态）。
 - [x] `awm team create/list/add`：团队/角色分组（内存状态）。
-- [ ] 跨工作区协作的显式授权机制（当前默认只允许同工作区）。
+- [x] 跨工作区协作显式授权：已在真实 Tabby 实测取消、允许、定向作业、收发消息、拒绝关闭对端及撤销。
 - [x] 同工作区自动接单、团队并行、结果收集、取消、独立审查及一轮返修复验。
 - [x] 真实 Tabby + Pi 默认模型验证并行和四阶段流程；独立折扣代码样例已完成修改、审查及外部运行验证。
-- [ ] DeepSeek 网关恢复可用后复测自动协作（本次连接失败）。
-- [ ] 其他 Agent 的原生自动接单适配（目前 Pi 可主动启用，其他 CLI 可调用 `claim` / `finish`）。
+- [x] DeepSeek 网关复测：六种 CLI 同时接单并全部返回正确结果，Codex 执行、Claude Code 独立审查通过。
+- [x] 五种其他 CLI 已适配本地专用工作窗格（非交互分析/审查），不接管已有聊天；Pi 通过原生扩展接单。
+
+## 自动协作验证记录
+
+- [x] `65faf75` 已推送，GitHub Actions 六项通过。
+- [x] 新增跨工作区和专用工作窗格回归测试；`npm run check` 本地 489 项通过、98 项跳过、0 失败。
 
 ## 当前改动
 
@@ -60,4 +65,4 @@
 ## 暂不在范围
 
 - [ ] Cursor Agent CLI、Qwen Code、Kimi CLI、Cline CLI、Aider、Goose、Crush、Droid、Qoder CLI、DeepSeek DSH 等更多预设。
-- [ ] 为 `awm` 增加文件操作或命令执行能力（明确禁止，继续使用 `arw`）。
+- 不向 `awm` 开放文件操作或命令执行能力（明确禁止，继续使用 `arw`）。

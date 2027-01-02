@@ -19,6 +19,13 @@ export class Jobs {
         for(const lane of job.lanes)delete lane.active
     }
 
+    revoke(a:number,b:number):void {
+        for(const job of this.entries){
+            const peer=job.owner===a?b:job.owner===b?a:undefined
+            if(peer!==undefined&&job.status==='pending'&&job.eligible.includes(peer))this.end(job,'cancelled','Link revoked')
+        }
+    }
+
     detach(id:number):void {
         this.entries=this.entries.filter(job=>job.owner!==id)
         for(const job of this.entries){

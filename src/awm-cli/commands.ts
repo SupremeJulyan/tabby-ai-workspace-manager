@@ -5,6 +5,9 @@ Commands are scoped to this Tabby window and workspace. Output is JSON.
 
   awm list                     List live peers, including yourself
   awm status [session-id]      Show a session (default: yourself)
+  awm link <session-id>        Request Tabby approval for direct cross-workspace collaboration
+  awm links                    List approved peers outside this workspace
+  awm unlink <session-id>      Revoke a link and stop scheduling its jobs
   awm focus <session-id>       Reveal a pane without typing into it
   awm send <session-id> <text> Deliver a message to a peer's inbox
   awm broadcast <text>         Send a message to every other peer in this workspace
@@ -26,7 +29,7 @@ Commands are scoped to this Tabby window and workspace. Output is JSON.
   awm cancel <id>              Cancel pending work; does not interrupt a running agent
   awm claim <leader-id>        Claim the next eligible assignment when idle
   awm finish <assignment-id> done|retry|fail <result>
-  awm worker-path              Print the bundled Pi extension path
+  awm worker-path [native]     Print the Pi extension or dedicated native worker path
   awm --version                Print the CLI version
 
 Use a single - as text to read UTF-8 from stdin. Messages are not terminal
@@ -35,6 +38,8 @@ commands or prompts. Read them with awm inbox; closing a pane clears its inbox.`
 export const maxMessageBytes = 4096
 export type Command =
     | { action:'list' }
+    | { action:'links' }
+    | { action:'link'|'unlink'; id:number }
     | { action:'status'; id?:number }
     | { action:'focus'; id:number }
     | { action:'send'|'reply'; id:number; text:string }
@@ -76,7 +81,8 @@ function name(value:string):string {
 export function parse(args:string[]):Command {
     const [action,value,...rest]=args
     switch(action){
-        case 'list': if(args.length===1)return {action};break
+        case 'list':case 'links': if(args.length===1)return {action};break
+        case 'link':case 'unlink':if(args.length===2)return {action,id:number(value)};break
         case 'status': if(!rest.length)return {action,id:value===undefined?undefined:number(value)};break
         case 'focus': if(args.length===2)return {action,id:number(value)};break
         case 'inbox': if(!rest.length&&(value===undefined||value==='--read'))return {action,read:value==='--read'};break

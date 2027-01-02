@@ -152,6 +152,33 @@ test('parallel work collects every result, rejects stale completions and never r
     assert.equal(run(3,'claim','1'),null)
 })
 
+test('cross-workspace consent is pairwise, revocable and never grants implicit or pane operations',async()=>{
+    const a:any=session(1),b:any=session(2,'/other'),c:any=session(3,'/other')
+    let allow=false
+    const box=new Mailbox([a,b,c],()=>assert.fail(),undefined,undefined,async()=>allow)
+    const run=(item:any,...args:string[])=>box.run(item,args) as any
+    await assert.rejects(run(a,'link','2'),/denied/)
+    assert.throws(()=>run(a,'send','2','no'),/No such session/)
+    allow=true
+    await run(a,'link','2')
+    assert.deepEqual(run(b,'links').map((p:any)=>p.id),[1])
+    assert.deepEqual(run(a,'list').map((p:any)=>p.id),[1])
+    assert.deepEqual(run(a,'broadcast','private'),{sent:[]})
+    assert.throws(()=>run(a,'run','implicit'),/Not enough/)
+    assert.throws(()=>run(a,'send','3','no'),/No such session/)
+    for(const action of ['close','focus'])assert.throws(()=>run(a,action,'2'),/No such session/)
+    assert.deepEqual(run(a,'send','2','hello'),{id:1,to:2})
+    assert.deepEqual(run(b,'reply','1','world'),{id:2,to:1})
+    run(a,'run','--author','2','work')
+    assert.equal(run(b,'claim','1').text,'work')
+    run(b,'unlink','1')
+    assert.equal(run(a,'collect','1').status,'cancelled')
+    assert.throws(()=>run(b,'finish','1','done','late'),/inactive/)
+    assert.throws(()=>run(b,'reply','1','again'),/No such session/)
+    await run(b,'link','1');box.detach(b)
+    assert.deepEqual(run(a,'links'),[])
+})
+
 test('AWM IPC authenticates each pane and returns JSON without terminal injection', async () => {
     const first = session(1), second = session(2)
     const sessions = [first, second] as any[]

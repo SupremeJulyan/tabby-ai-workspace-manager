@@ -16,13 +16,35 @@ export class Mailbox {
     private tasks:Task[]=[]
     private teams=new Map<string,Map<string,Set<number>>>()
     private jobs=new Jobs()
+    private links=new Map<AiSession,Set<AiSession>>()
+    private pendingLink?:{from:AiSession;to:AiSession;cancelled:boolean}
     private nextId=1
     private nextTaskId=1
     constructor(private sessions:AiSession[], private focus:(item:AiSession)=>void,
         private open:(item:AiSession,agent?:string)=>Promise<void>=()=>{throw Error('Opening AI panes is unavailable')},
-        private close:(item:AiSession)=>Promise<void>=()=>{throw Error('Closing AI panes is unavailable')}){}
+        private close:(item:AiSession)=>Promise<void>=()=>{throw Error('Closing AI panes is unavailable')},
+        private approve:(from:AiSession,to:AiSession)=>Promise<boolean>=async()=>false){}
+
+    private async link(from:AiSession,to:AiSession):Promise<{linked:number}> {
+        if(this.pendingLink)throw Error('Another approval is pending')
+        if(this.links.get(from)?.has(to))return {linked:to.id}
+        const pending=this.pendingLink={from,to,cancelled:false}
+        const deadline=Date.now()+25000
+        try{
+            if(!await this.approve(from,to)||pending.cancelled||Date.now()>deadline||
+                !this.sessions.includes(from)||!this.sessions.includes(to))throw Error('Link denied or expired')
+            for(const [a,b] of [[from,to],[to,from]]){
+                const peers=this.links.get(a)??new Set<AiSession>()
+                peers.add(b);this.links.set(a,peers)
+            }
+            return {linked:to.id}
+        }finally{this.pendingLink=undefined}
+    }
 
     detach(item:AiSession):void {
+        if(this.pendingLink?.from===item||this.pendingLink?.to===item)this.pendingLink.cancelled=true
+        for(const peer of this.links.get(item)??[])this.links.get(peer)?.delete(item)
+        this.links.delete(item)
         this.jobs.detach(item.id)
         this.boxes.delete(item)
         const key=workspaceKey(paneWorkspace(item.terminal))
@@ -57,8 +79,10 @@ export class Mailbox {
         if(!workspace||!this.sessions.includes(self))throw Error('Session closed')
         const key=workspaceKey(workspace)
         const peers=this.sessions.filter(item=>item===self||paneMatchesWorkspace(item.terminal,workspace))
-        const resolve=(id:number)=>{
-            const item=peers.find(peer=>peer.id===id)
+        const linked=this.sessions.filter(item=>this.links.get(self)?.has(item))
+        const direct=[...peers,...linked]
+        const resolve=(id:number,scope=peers)=>{
+            const item=scope.find(peer=>peer.id===id)
             if(!item)throw Error('No such session in this workspace')
             return item
         }
@@ -72,7 +96,21 @@ export class Mailbox {
         const teamInfo=(name:string,members:Set<number>)=>({name,members:[...members].sort((a,b)=>a-b)})
         switch(command.action){
             case 'list':return peers.map(info)
-            case 'status':return info(resolve(command.id??self.id))
+            case 'links':return linked.map(info)
+            case 'link':{
+                const target=this.sessions.find(item=>item.id===command.id)
+                if(!target||peers.includes(target))throw Error('Expected a live session in another workspace')
+                return this.link(self,target)
+            }
+            case 'unlink':{
+                const pending=this.pendingLink
+                if(pending&&((pending.from===self&&pending.to.id===command.id)||(pending.to===self&&pending.from.id===command.id)))pending.cancelled=true
+                const target=resolve(command.id,linked)
+                this.links.get(self)?.delete(target);this.links.get(target)?.delete(self)
+                this.jobs.revoke(self.id,target.id)
+                return {unlinked:target.id}
+            }
+            case 'status':return info(resolve(command.id??self.id,direct))
             case 'focus':{
                 const item=resolve(command.id)
                 this.focus(item)
@@ -94,7 +132,7 @@ export class Mailbox {
             case 'send':case 'reply':{
                 const parent=command.action==='reply'?inbox.find(message=>message.id===command.id):undefined
                 if(command.action==='reply'&&!parent)throw Error('Unknown inbox message')
-                const target=resolve(parent?.from??command.id)
+                const target=resolve(parent?.from??command.id,direct)
                 if(target===self)throw Error('Choose a different session')
                 return {id:this.deliver(self,target,command.text,parent?.id),to:target.id}
             }
@@ -104,8 +142,16 @@ export class Mailbox {
                 const sent=targets.map(target=>({id:this.deliver(self,target,command.text),to:target.id}))
                 return {sent}
             }
-            case 'run':case 'parallel':case 'jobs':case 'collect':case 'cancel':case 'claim':case 'finish':
+            case 'claim':case 'finish':return this.jobs.run(self,direct,command)
+            case 'run':case 'parallel':case 'jobs':case 'collect':case 'cancel':{
+                // A link never adds a peer to implicit scheduling, teams or broadcasts.
+                const remote=command.action==='run'&&linked.find(peer=>peer.id===command.author)
+                if(remote&&command.action==='run'){
+                    if(command.review||command.team)throw Error('Cross-workspace jobs require a single explicit author')
+                    return this.jobs.run(self,[self,remote],command)
+                }
                 return this.jobs.run(self,peers,command,'team' in command&&command.team?teamMap().get(command.team):undefined)
+            }
             case 'task-create':{
                 const target=resolve(command.to)
                 if(target===self)throw Error('Choose a different session')
@@ -144,7 +190,7 @@ export class Mailbox {
             case 'team-add':{
                 const members=teamMap().get(command.name)
                 if(!members)throw Error('Unknown team')
-                for(const peer of command.ids.map(resolve))members.add(peer.id)
+                for(const peer of command.ids.map(id=>resolve(id)))members.add(peer.id)
                 return teamInfo(command.name,members)
             }
         }

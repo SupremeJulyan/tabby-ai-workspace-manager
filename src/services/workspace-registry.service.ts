@@ -12,7 +12,7 @@ import { readWorkspaceBinding } from '../arw-cli/workspace-binding'
 import { logOperation } from './operation-log'
 import { t } from '../shared/i18n'
 import { Injectable, NgZone } from '@angular/core'
-import { AppService, BaseTabComponent, SplitTabComponent } from 'tabby-core'
+import { AppService, BaseTabComponent, PlatformService, SplitTabComponent } from 'tabby-core'
 import { BaseTerminalTabComponent } from 'tabby-terminal'
 import { BehaviorSubject, Subject, Subscription } from 'rxjs'
 import { isAbsolute } from 'path'
@@ -52,7 +52,16 @@ export class WorkspaceRegistry {
     readonly aiSessions=new AiSessions()
     private aiLauncher?: (selection:WorkspaceSelection,agent?:string)=>Promise<BaseTerminalTabComponent<any>|undefined>
     readonly collaboration=new Collaboration(this.aiSessions.list,item=>this.zone.run(()=>this.focusSession(item)),
-        (item,agent)=>this.openSession(item,agent),item=>this.closeSession(item))
+        (item,agent)=>this.openSession(item,agent),item=>this.closeSession(item),
+        (from,to)=>this.zone.run(()=>this.approveLink(from,to)))
+    private async approveLink(from:AiSession,to:AiSession):Promise<boolean> {
+        if(!this.platform)return false
+        const describe=(item:AiSession)=>`#${item.id} ${item.agent} · ${item.location}`.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g,' ')
+        const result=await this.platform.showMessageBox({type:'warning',message:t('允许这两个 AI 会话跨工作区协作？'),
+            detail:[describe(from),describe(to),'',t('双方可以互发消息并定向分配自动任务。已启用的工作会话可使用其自身工具并返回结果。关闭任一会话或使用 awm unlink 可撤销授权。')].join('\n'),
+            buttons:[t('取消'),t('允许协作')],defaultId:0,cancelId:0})
+        return result.response===1
+    }
     readonly sessionFocused=new Subject<WorkspaceSelection>()
     setAiLauncher(launcher:NonNullable<WorkspaceRegistry['aiLauncher']>):void {this.aiLauncher=launcher}
     private async openSession(item:AiSession,agent?:string):Promise<void> {
@@ -96,7 +105,7 @@ export class WorkspaceRegistry {
     readonly selectionChanged = new Subject<{terminal:BaseTerminalTabComponent<any>;selection:WorkspaceSelection}>()
     private entries = new Map<BaseTerminalTabComponent<any>, RecordEntry>()
     private pinnedSelections = new WeakMap<BaseTerminalTabComponent<any>, WorkspaceSelection>()
-    constructor (private app: AppService, private zone: NgZone) {
+    constructor (private app: AppService, private zone: NgZone, private platform?:PlatformService) {
         this.app.tabsChanged$?.subscribe(()=>this.refreshTerminalTitles())
         this.app.activeTabChange$.subscribe(tab => this.selectTab(tab))
     }
