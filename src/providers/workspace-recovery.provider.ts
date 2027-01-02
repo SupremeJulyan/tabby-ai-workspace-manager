@@ -15,7 +15,9 @@ export class WorkspaceRecoveryProvider extends TabRecoveryProvider<BaseTabCompon
         // during recovery, never in the serialized profile.
         if(token.type==='arw-ai:local'){
             if(profile?.type!=='local'||!profile.options?.env?.ARW_WORKSPACE_ROOT)throw Error('Invalid AI recovery token')
-            const env={...profile.options.env,...this.injector.get(WorkspaceRegistry).collaboration.environment()}
+            const env={...profile.options.env}
+            for(const key of Object.keys(env))if(/^AWM_/i.test(key))delete env[key]
+            Object.assign(env,this.injector.get(WorkspaceRegistry).collaboration?.environment())
             const prepared={...profile,options:{...profile.options,env}}
             const parameters=await this.injector.get(ProfilesService).newTabParametersForProfile(prepared)
             if(!parameters)throw Error('AI profile provider is unavailable')

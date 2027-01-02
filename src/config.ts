@@ -10,6 +10,7 @@ export class ArwConfigProvider extends ConfigProvider {
             smallScreen: false,
             remoteFileLimit: 9,
             aiLayout: 'tiled',
+            aiCollaboration: false,
             paneProportions: {...DEFAULT_PANE_PROPORTIONS},
             projects: {},
             agent: null,

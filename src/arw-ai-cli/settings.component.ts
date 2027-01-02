@@ -64,6 +64,10 @@ import { aiPresetInstaller } from './ai-preset-installer'
         </div>
       </div>
       <p class="empty-ai" *ngIf="!agents.length">{{ '添加一条 AI 启动命令后，可在工作区中选择使用的 AI。' | arwTranslate }}</p>
+      </section>
+      <section class="settings-section"><h4>{{ 'AI 协作' | arwTranslate }}</h4>
+        <label class="small-screen-toggle" for="arw-ai-collaboration"><input id="arw-ai-collaboration" type="checkbox" [ngModel]="aiCollaboration" (ngModelChange)="setCollaboration($event)" [disabled]="saving"> {{ '启用 AI 协作（AWM）' | arwTranslate }}</label>
+        <small>{{ '默认关闭，切换时自动保存。开启后，新开的 AI 终端可互发消息、分派任务和复审，工作会话会使用自己的工具权限和模型额度。关闭后立即断开协作，不会中止已开始的操作。' | arwTranslate }}</small>
       </section><p class="text-danger" role="alert" *ngIf="error">{{error}}</p>
       <p class="settings-note"><small>{{ '远程占位目录的 AGENTS.md 会在 Agent 启动时要求使用 ARW。不同工具的实现和遵循程度可能不同。' | arwTranslate }}</small></p>
       <div class="settings-actions"><button class="btn btn-primary" (click)="save()" [disabled]="saving || !shellId">{{saving ? ('保存中…' | arwTranslate) : ('保存设置' | arwTranslate)}}</button>
@@ -132,6 +136,17 @@ export class ArwSettingsComponent {
         const savedShell=config.store.omw?.aiShell??config.store.omw?.agent?.shell
         this.shellId=typeof savedShell?.id==='string'?savedShell.id:''
         this.shellsReady=this.loadShells(savedShell).then(()=>this.render())
+    }
+    get aiCollaboration():boolean {return this.config.store.omw?.aiCollaboration===true}
+    // Opting out must not depend on having a valid shell or agent command.
+    async setCollaboration(enabled:boolean):Promise<void>{
+        if(this.saving||enabled===this.aiCollaboration)return
+        this.saving=true;this.saved=false;this.error=''
+        this.config.store.omw ??= {}
+        this.config.store.omw.aiCollaboration=enabled
+        try {await this.config.save()}
+        catch(error){this.config.store.omw.aiCollaboration=false;this.error=String(error)}
+        finally {this.saving=false;this.render()}
     }
     ngOnDestroy():void {this.destroyed=true}
     private render():void {

@@ -708,6 +708,27 @@ test('workspace tree saves the browsed root and opens files and AI against the s
     } finally {tree.ngOnDestroy();await rm(root,{recursive:true,force:true})}
 })
 
+test('AI collaboration defaults off, saves without a shell and rotates credentials after disabling',async()=>{
+    const {Subject}=await import('rxjs'),plugin=load(),changed$=new Subject()
+    const config={store:{omw:{}},changed$,async save(){changed$.next()}}
+    const registry=new plugin.WorkspaceRegistry({activeTabChange$:new Subject()},{run:fn=>fn()},undefined,config)
+    const settings=new plugin.SettingsComponent(config,{getProfiles:async()=>[]})
+    assert.equal(settings.aiCollaboration,false)
+    assert.equal(registry.collaboration,undefined)
+    await settings.setCollaboration(true)
+    assert.equal(config.store.omw.aiCollaboration,true)
+    const first=registry.collaboration.environment().AWM_WINDOW
+    await settings.setCollaboration(false)
+    assert.equal(registry.collaboration,undefined)
+    await settings.setCollaboration(true)
+    assert.notEqual(registry.collaboration.environment().AWM_WINDOW,first)
+    await settings.setCollaboration(false)
+    config.save=async()=>{throw Error('save failed')}
+    await settings.setCollaboration(true)
+    assert.equal(settings.aiCollaboration,false)
+    assert.match(settings.error,/save failed/)
+})
+
 test('ARW settings persist multiple startup, recovery, and proxy commands',async()=>{
     const plugin=load(),config={store:{omw:{agents:[{id:'codex',command:'codex --no-daemon',resumeCommand:'codex resume --last',proxyUrl:''}]}},saves:0,async save(){this.saves++}}
     const profiles={getProfiles:async()=>[{id:'local:default',name:'Bash',type:'local',options:{command:'/bin/bash',args:[],env:{},shellType:'unix'}}]}

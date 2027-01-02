@@ -4,8 +4,6 @@
 
 Add any local, WSL, or SSH workspace to AI workspaces. AI terminals automatically locate the associated project without manual workspace prompts or installing an AI CLI on the remote host. Manage workspaces in Tabby with file browsing and editing, rich previews, file transfers, and Git operations.
 
-**Multi-agent collaboration**: Use the [AWM CLI](#awm-cli) to delegate tasks, run parallel checks, request an independent review, and collect results. With your approval, selected sessions can also collaborate across workspaces.
-
 Package: `tabby-ai-workspace-manager` · Version: `0.4.1` · [Changelog](CHANGELOG.md)
 
 ![Workspace overview: remote hosts, workspaces, AI sessions, editor, main terminal, and AI terminal panes](docs/images/demo.png)
@@ -122,6 +120,10 @@ Use `create_file PATH` and `create_dir PATH` to create files and directories, an
 In a Tabby SSH workspace, remote file arguments such as `arw list '~/project'` use the remote account's home directory. Quote the argument to prevent the local shell from expanding `~` first. `arw exec 'cd ~/project && pwd'` also supports simple, unquoted `~/` paths. Use absolute remote paths in complex commands. Workspace boundaries and symbolic link checks still apply.
 
 ## AWM CLI
+
+**Multi-agent collaboration is off by default.** Turn on **Enable AI collaboration (AWM)** under **Tabby Settings → AI Workspace Manager → AI collaboration**, then open new AI terminals to delegate tasks, run parallel checks, request independent reviews and collect results. Cross-workspace collaboration requires separate approval.
+
+The switch saves automatically. Turning it off disconnects collaboration immediately without stopping or undoing work already underway. Open new AI terminals after re-enabling it.
 
 `awm` is a separate AI session collaboration command, independent of `arw`, and works only inside a Tabby AI pane. It communicates over the current window's local IPC with a random token per session. Messages stay in an in-memory inbox and are never written to the terminal, submitted with Enter, or executed as commands. By default only sessions in the same workspace can message each other. Output is JSON.
 

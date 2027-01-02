@@ -29,7 +29,10 @@ test('AWM skill install updates owned copies only and preserves edited or foreig
 })
 
 test('Pi launched by awm gets one worker extension instead of leader instructions',()=>{
-    const args=['pi','--model','deepseek'],env={ARW_AGENT_COMMAND:'pi',ARW_WORKSPACE_ROOT:'/work'}
+    const args=['pi','--model','deepseek'],base={ARW_AGENT_COMMAND:'pi',ARW_WORKSPACE_ROOT:'/work'}
+    assert.deepEqual(withAwmGuide(args,base),args)
+    assert.deepEqual(withAwmGuide(args,{...base,AWM_LEADER_ID:'3'}),args)
+    const env={...base,AWM_WINDOW:'window',AWM_TOKEN:'token'}
     const child={...env,AWM_LEADER_ID:'3'}
     assert.match(withAwmGuide(args,env).at(-1)!,/awm workers/)
     assert.deepEqual(withAwmGuide([...args,'-ns'],env),[...args,'-ns'])

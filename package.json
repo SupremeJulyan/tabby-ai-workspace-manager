@@ -1,7 +1,7 @@
 {
   "name": "tabby-ai-workspace-manager",
   "version": "0.4.1",
-  "description": "多 AI 协作：分派任务、并行检查、独立复审，授权后可跨工作区协作。支持本地、WSL、SSH 项目自动定位、文件管理与 Git，无需远程安装 AI。 / Delegate tasks to AI agents, run parallel checks and request independent reviews across approved sessions. Manage local, WSL and SSH projects, files and Git without installing AI remotely.",
+  "description": "管理本地、WSL 和 SSH 工作区，AI 终端自动定位项目，无需远程安装 AI。支持文件编辑、预览、传输与 Git。可选多 AI 协作，支持任务分派、并行检查和独立复审，默认关闭。 / Manage local, WSL and SSH workspaces, edit, preview and transfer files, and use Git. AI terminals locate projects without remote AI installation. Optional multi-agent delegation, parallel checks and review are off by default.",
   "keywords": [
     "tabby-plugin",
     "arw",

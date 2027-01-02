@@ -195,8 +195,7 @@ test('cross-workspace consent is pairwise, revocable and never grants implicit o
 
 test('AWM IPC authenticates each pane and returns JSON without terminal injection', async () => {
     const first = session(1), second = session(2)
-    const sessions = [first, second] as any[]
-    const collaboration = new Collaboration(sessions, () => {})
+    const collaboration = new Collaboration(() => {})
     collaboration.attach(first as any)
     collaboration.attach(second as any)
     const env = first.terminal.profile.options.env as Record<string, string>
@@ -210,6 +209,8 @@ test('AWM IPC authenticates each pane and returns JSON without terminal injectio
     assert.deepEqual((await request(env.AWM_TOKEN, ['send', '2', 'hello'])).result, { id: 1, to: 2 })
     assert.equal((await request('bad', ['list'])).error, 'Invalid AWM session')
     assert.equal((await request(env.AWM_TOKEN, ['send', '2', 'x\x1b[2J'])).error.includes('terminal controls'), true)
+    collaboration.dispose()
+    await assert.rejects(request(env.AWM_TOKEN, ['list']))
     first.terminal.destroyed$.next()
     second.terminal.destroyed$.next()
 })

@@ -61,6 +61,7 @@ export function shellEnvironment (shell:AgentShell,applied:Record<string,string>
         for (const [name,value] of Object.entries(entry)) {
             if (typeof value!=='string') continue
             const key=name.toLowerCase()
+            if(entry!==applied&&key.startsWith('awm_'))continue
             const stored=keys.get(key)
             if (stored!==undefined) delete result[stored]
             keys.set(key,name)
@@ -176,7 +177,7 @@ function wslArguments (args:string[],tokens:string[],env:Record<string,string>={
 // Keep the saved command pristine. Only augment native interactive launches that
 // support additive context, never replace an explicit system prompt or skill opt-out.
 export function withAwmGuide(tokens:string[],env:Record<string,string>={}):string[]{
-    if(!env.ARW_AGENT_COMMAND||!env.ARW_WORKSPACE_ROOT||!tokens.length)return tokens
+    if(!env.AWM_WINDOW||!env.AWM_TOKEN||!env.ARW_AGENT_COMMAND||!env.ARW_WORKSPACE_ROOT||!tokens.length)return tokens
     const agent=aiExecutableName(tokens[0])
     if(!['pi','claude','claude-code'].includes(agent))return tokens
     if(env.AWM_LEADER_ID){
