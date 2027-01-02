@@ -85,8 +85,9 @@ Remote image and PDF previews require SFTP.
 ## AI terminals
 
 - Configure multiple AI startup commands, recovery commands, and HTTP/HTTPS proxies. Choose a preset or a custom command and set a display name such as “Codex Internal”. Leave it blank to use the executable name. Each workspace remembers the configuration ID, so renaming it preserves the selection.
+- Selecting a Codex, Claude Code, Gemini CLI, OpenCode, GitHub Copilot CLI, or Pi preset first checks for an existing command. If it is missing, the plugin installs only one of six fixed official npm packages into its own user directory. It never overwrites an existing install, runs user commands, changes default npm configuration, or elevates privileges. WSL environments must install the CLI separately inside WSL.
 - Open up to 9 AI terminals at a time, with collapse, restore, and close controls in the same tab.
-- **AI sessions** lists AI terminals by workspace across the current window. Each number matches a pane header. Click a row to reveal that pane, even if collapsed or stacked. The pending input count stays visible when the list is collapsed.
+- **AI sessions** lists AI terminals by workspace across the current window and shows a truncated preview of the most recently submitted prompt, filtering sensitive text and commands. Clicking a session switches to its workspace and focuses the existing pane, even if collapsed or stacked, without opening a new terminal. The pending input count stays visible when the list is collapsed.
 - Pi, Codex, Claude Code, and Copilot can report status via OSC 7501. Native OpenCode sessions use a bundled TUI plugin unless `OPENCODE_TUI_CONFIG` is already set. The plugin is not injected into WSL. Narrow OpenCode panes scroll horizontally to avoid crashes at very low column counts. The plugin answers OSC 7501 support queries for AI panes; Pi also receives `PI_PROGRAM_STATUS` automatically. Gemini CLI is recognized through the status icons in its dynamic window title. States include Working, Needs input, Idle, Done, and Failed. Needs input reflects dialogs or sign-in requests reported by the tool, not analysis of chat text. Other CLIs, missing reports, or disabled reporting show Unknown.
 - Keep each AI terminal associated with its workspace when switching the sidebar.
 - Local and WSL AI terminals start at the selected workspace path. SSH AI terminals run locally and use ARW to bind to and access the selected remote directory. No extra local workspace prompt or remote AI CLI installation is needed; install and sign in to the AI CLI in the environment that launches it.
@@ -115,6 +116,31 @@ arw download remote-file ./local-directory
 Use `create_file PATH` and `create_dir PATH` to create files and directories, and `delete PATH --force` to skip the backup. Use `--json JSON` or `--json-file FILE` for batch `list` and `read`, `find-text` filters, and `edit` replacements. `write PATH TEXT` replaces the file by default; use `--append` to append. `exec` returns JSON by default and `--raw` prints streams. For portable multiline commands, use a UTF-8 script file with `arw exec --file SCRIPT` (LF line endings are recommended) to avoid local shell quoting differences. In other terminals, select a target with `--id ID`. Run `arw COMMAND --help` for usage.
 
 In a Tabby SSH workspace, remote file arguments such as `arw list '~/project'` use the remote account's home directory. Quote the argument to prevent the local shell from expanding `~` first. `arw exec 'cd ~/project && pwd'` also supports simple, unquoted `~/` paths. Use absolute remote paths in complex commands. Workspace boundaries and symbolic link checks still apply.
+
+## AWM CLI
+
+`awm` is a separate AI session collaboration command, independent of `arw`, and works only inside a Tabby AI pane. It communicates over the current window's local IPC with a random token per session. Messages stay in an in-memory inbox and are never written to the terminal, submitted with Enter, or executed as commands. By default only sessions in the same workspace can message each other. Output is JSON.
+
+```sh
+awm list
+awm status 2
+awm send 2 "Please check the login flow"
+awm inbox
+awm reply 1 "Found the issue"
+awm wait 30
+awm focus 2
+awm broadcast "Please check the login flow too"
+awm open codex
+awm close 2
+awm task create --to 2 "Check the login flow"
+awm task list
+awm task done 1
+awm team create core
+awm team add core 1 2
+awm team list
+```
+
+`awm send 2 -` reads UTF-8 text from standard input. `awm inbox --read` marks messages as read. `awm open` opens a new AI pane in the caller's workspace, and `awm close` can only close another session. Tasks and teams stay in memory and are scoped to the workspace. `awm` has a separate entry point and permissions from `arw`; it cannot read or write files or execute commands.
 
 ## License
 

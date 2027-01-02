@@ -26,7 +26,7 @@ test('fresh AI launch stays fresh; persisted and legacy tabs resume with a worki
             env:{ARW_WORKSPACE_ROOT:'/home/alice/project',ARW_LOCAL_WORKSPACE_ROOT:localPath,
                 ARW_WORKSPACE_HOST:'host',ARW_WORKSPACE_PORT:'22',ARW_WORKSPACE_USER:'alice',
                 ARW_WORKSPACE_ID:'bound-workspace',TABBY_CONFIG_DIRECTORY:storage,
-                ARW_AI_FRESH_START:'1',ARW_CONFIG:'/deleted/temp/connection.json',PATH:'/deleted/temp/bin'}}
+                ARW_AI_FRESH_START:'1',AWM_WINDOW:'window',AWM_TOKEN:'private',ARW_CONFIG:'/deleted/temp/connection.json',PATH:'/deleted/temp/bin'}}
         const source=join(storage,'arw.cjs')
         await mkdir(join(storage,'bin'),{recursive:true})
         await copyFile(join(process.cwd(),'dist/arw.cjs'),source)
@@ -43,6 +43,9 @@ test('fresh AI launch stays fresh; persisted and legacy tabs resume with a worki
         assert.equal(token.profile.options.env.ARW_WORKSPACE_ID,undefined)
         assert.equal(JSON.parse(await readFile(join(localPath,'.awm','workspace.json'),'utf8')).workspaceId,'bound-workspace')
         assert.equal(token.profile.options.env.TABBY_CONFIG_DIRECTORY,storage)
+        assert.equal(token.type,'arw-ai:local')
+        assert.equal(token.profile.options.env.AWM_WINDOW,undefined)
+        assert.equal(token.profile.options.env.AWM_TOKEN,undefined)
         assert.equal(token.profile.options.env.ARW_AI_FRESH_START,undefined)
         const binary=join(token.profile.options.env.PATH.split(delimiter)[0],process.platform==='win32'?'arw.cmd':'arw')
         const version=process.platform==='win32'

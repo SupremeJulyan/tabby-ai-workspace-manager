@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Subject } from 'rxjs'
-import { AiSessions, geminiTitleReader, programStatusReader } from '../src/arw-ai-cli/ai-sessions'
+import { AiSessions, geminiTitleReader, programStatusReader, promptPreview } from '../src/arw-ai-cli/ai-sessions'
 import { shellCommand, shellEnvironment } from '../src/arw-ai-cli/shell'
 import { collapsedAiPanes } from '../src/arw-ai-cli/collapsed-panes'
 import { revealAiPane } from '../src/shared/activate-workspace-panes'
@@ -18,6 +18,7 @@ function pane(command='pi',root='/project') {
     return {sent,profile:{type:'local',options:{env:{ARW_AGENT_COMMAND:command,ARW_WORKSPACE_ROOT:root,
         ARW_WORKSPACE_KIND:'remote',ARW_WORKSPACE_HOST:'host',ARW_WORKSPACE_USER:'alice',ARW_PANE_LAYOUT:'stacked'}}},
         session:pty(),sessionChanged$:new Subject<ReturnType<typeof pty>|null>(),destroyed$:new Subject<void>(),
+        input$:new Subject<string>(),frontendIsReady:true,
         frontend:{supportsBracketedPaste:()=>true},sendInput:(data:string)=>{sent.push(data)}}
 }
 
@@ -94,6 +95,34 @@ test('review prompts paste only into ready panes without pressing Enter on an ex
     ready.session.open=false;ready.session.closed$.next()
     assert.equal(sessions.sendPrompt(a.id,'review').ok,false)
     ready.destroyed$.next();blockedPane.destroyed$.next();other.destroyed$.next()
+})
+
+test('AI session preview keeps only the last submitted prompt, truncated and without sensitive input',()=>{
+    const sessions=new AiSessions(),terminal=pane('pi')
+    const item=sessions.attach(terminal as any)!
+    terminal.session.output$.next(osc('state=idle:app=pi'))
+    terminal.input$.next('请检查登录功能')
+    terminal.input$.next('\r')
+    assert.equal(item.preview,'请检查登录功能')
+    terminal.input$.next('password: hunter2')
+    terminal.input$.next('\r')
+    assert.equal(item.preview,'请检查登录功能')
+    terminal.input$.next('!awm list')
+    terminal.input$.next('\r')
+    assert.equal(item.preview,'请检查登录功能')
+    terminal.input$.next('!'+ 'x'.repeat(1100))
+    terminal.input$.next('\r')
+    terminal.session.output$.next(osc('state=blocked:app=pi:kind=permission'))
+    terminal.input$.next('private answer')
+    terminal.session.output$.next(osc('state=idle:app=pi'))
+    terminal.input$.next('\r')
+    assert.equal(item.preview,'请检查登录功能')
+    terminal.input$.next('a'.repeat(80))
+    terminal.input$.next('\r')
+    assert.equal(item.preview,'a'.repeat(60)+'…')
+    assert.equal(promptPreview('  > 修复  设置页  '),'修复 设置页')
+    assert.equal(promptPreview('/review'),undefined)
+    terminal.destroyed$.next()
 })
 
 test('AI panes answer OSC 7501 support queries without echoing duplicate replies',()=>{

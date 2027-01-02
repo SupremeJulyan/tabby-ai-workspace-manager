@@ -31,8 +31,8 @@ export const TREE_TEMPLATE = `
   </button>
   <div id="arw-session-list" class="session-list" *ngIf="sessionsExpanded">
     <button *ngFor="let item of aiSessions" [title]="item.agent + ' · ' + item.location" [attr.data-state]="item.state" (click)="focusAiSession(item)">
-      <i class="session-icon fas" [ngClass]="sessionIcons[item.state]" [class.spinning]="item.state==='working'" aria-hidden="true"></i>
-      <span class="session-agent">#{{item.id}} {{item.agent}}</span><span class="session-location">{{item.workspace}}</span>
+      <i *ngIf="sessionIcons[item.state]" class="session-icon fas" [ngClass]="sessionIcons[item.state]" [class.spinning]="item.state==='working'" aria-hidden="true"></i>
+      <span class="session-agent">{{item.agent}}</span><span class="session-preview">{{item.preview}}</span>
       <span class="session-state">{{sessionLabels[item.state] | arwTranslate}}</span>
     </button>
   </div>
@@ -181,7 +181,7 @@ export const TREE_STYLES = scaleTypography(`
 .session-list{max-height:20vh;overflow:auto;margin:0 0 6px 12px;border-left:1px solid var(--arw-border);padding-left:8px}
 .session-list button{--session-color:var(--arw-muted);display:flex;justify-content:flex-start;border:0;font-size:11px;text-align:left}
 .session-icon{flex:none;width:16px;text-align:center;color:var(--session-color)}
-.session-list span{overflow:hidden;text-overflow:ellipsis}.session-agent{max-width:55%}.session-location{flex:1;color:var(--arw-muted)}.session-state{flex:none;font-size:10px;color:var(--session-color)}
+.session-list span{overflow:hidden;text-overflow:ellipsis}.session-agent{max-width:55%}.session-preview{flex:1;min-width:0;color:var(--arw-muted)}.session-state{flex:none;font-size:10px;color:var(--session-color)}
 .session-list [data-state=working]{--session-color:var(--arw-accent)}.session-list [data-state=blocked]{--session-color:#d7b56a}
 .session-list [data-state=done]{--session-color:#7bc89a}.session-list [data-state=error]{--session-color:#ec9b8c}
 @container (max-width:260px){.needs-input span{display:none}}

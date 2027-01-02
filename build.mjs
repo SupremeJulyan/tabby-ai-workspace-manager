@@ -55,10 +55,11 @@ const notices = 'Bundled ARW code is MIT licensed. Copyright (c) 2026 Julyan. Se
     + 'PDF.js font/CMap/decoder asset notices are retained in dist/pdf-assets/.\n'
 await writeFile(new URL('dist/THIRD_PARTY_LICENSES.txt', import.meta.url), notices)
 await writeFile(new URL('THIRD_PARTY_NOTICES.md', import.meta.url), notices)
-await build({
+const commands=['arw','awm']
+for(const command of commands)await build({
     absWorkingDir: directory,
-    entryPoints: ['.build/arw-cli/cli.js'],
-    outfile: 'dist/arw.cjs',
+    entryPoints: [`.build/${command}-cli/cli.js`],
+    outfile: `dist/${command}.cjs`,
     define: { ARW_CLI_VERSION: JSON.stringify(JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8')).version) },
     platform: 'node', format: 'cjs', target: 'node18', bundle: true,
 })
@@ -71,8 +72,11 @@ await writeFile(new URL('dist/wsl-bridge.cjs',import.meta.url),WSL_ARW_LOADER)
 
 // Stable command shims point at the one installed CLI implementation.
 await mkdir(new URL('dist/bin/',import.meta.url),{recursive:true})
-await writeFile(new URL('dist/bin/arw',import.meta.url),'#!/usr/bin/env node\nrequire("../arw.cjs");\n')
-await chmod(new URL('dist/bin/arw',import.meta.url),0o755)
-await writeFile(new URL('dist/bin/arw.cmd',import.meta.url),'@node "%~dp0..\\arw.cjs" %*\r\n')
+for(const command of commands){
+    const shim=new URL(`dist/bin/${command}`,import.meta.url)
+    await writeFile(shim,`#!/usr/bin/env node\nrequire("../${command}.cjs");\n`)
+    await chmod(shim,0o755)
+    await writeFile(new URL(`dist/bin/${command}.cmd`,import.meta.url),`@node "%~dp0..\\${command}.cjs" %*\r\n`)
+}
 
 await build({entryPoints:['.build/arw-ai-cli/cli-lifecycle.js'],outfile:'dist/cli-lifecycle.cjs',bundle:true,platform:'node',format:'cjs',target:'node18'})

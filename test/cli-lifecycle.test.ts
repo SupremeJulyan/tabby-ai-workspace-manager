@@ -30,6 +30,18 @@ test('installation configures shells once and Tabby uninstall removes only owned
     }finally{await rm(home,{recursive:true,force:true})}
 })
 
+test('Unix CLI installs and removes the companion awm symlink only when owned',{skip:process.platform==='win32'},async()=>{
+    const home=await mkdtemp(join(tmpdir(),'awm-unix-cli-'))
+    try{
+        const source=join(home,'arw.cjs'),companion=join(home,'awm.cjs')
+        await writeFile(source,'#!/usr/bin/env node\n');await writeFile(companion,'#!/usr/bin/env node\n')
+        await installUserCli(source,home,'/usr/bin')
+        assert.equal(await readlink(join(home,'.local/bin/awm')),companion)
+        await uninstallUserCli(source,home)
+        await assert.rejects(readlink(join(home,'.local/bin/awm')))
+    }finally{await rm(home,{recursive:true,force:true})}
+})
+
 test('macOS login shells receive PATH without creating a higher-priority Bash startup file',{skip:process.platform==='win32'},async context=>{
     const home=await mkdtemp(join(tmpdir(),'arw-mac-login-'));context.after(()=>rm(home,{recursive:true,force:true}))
     const source=join(home,'arw.cjs');await writeFile(source,'')

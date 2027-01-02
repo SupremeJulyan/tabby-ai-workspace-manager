@@ -1,5 +1,9 @@
 import { scheduleSnapshotCleanup } from './snapshot-retention'
-import { AiSessions } from '../arw-ai-cli/ai-sessions'
+import { AiSessions, type AiSession } from '../arw-ai-cli/ai-sessions'
+import { Collaboration } from '../awm-cli/server'
+import { focusAiPane } from '../shared/activate-workspace-panes'
+import { paneWorkspace } from '../shared/pane-kind'
+import { selectPaneWorkspace } from '../shared/workspace-pane-visibility'
 import { terminalLocalWorkspace } from '../adapters/wsl-workspace'
 import { isWslTerminal, resolveTerminalWorkspacePath, wslHomeDirectory } from '../shared/wsl-directory'
 import { workspaceRecoveryState } from '../shared/workspace-recovery'
@@ -46,6 +50,44 @@ function configuredRoot(terminal:BaseTerminalTabComponent<any>):string|undefined
 @Injectable()
 export class WorkspaceRegistry {
     readonly aiSessions=new AiSessions()
+    private aiLauncher?: (selection:WorkspaceSelection,agent?:string)=>Promise<BaseTerminalTabComponent<any>|undefined>
+    readonly collaboration=new Collaboration(this.aiSessions.list,item=>this.zone.run(()=>this.focusSession(item)),
+        (item,agent)=>this.openSession(item,agent),item=>this.closeSession(item))
+    readonly sessionFocused=new Subject<WorkspaceSelection>()
+    setAiLauncher(launcher:NonNullable<WorkspaceRegistry['aiLauncher']>):void {this.aiLauncher=launcher}
+    private async openSession(item:AiSession,agent?:string):Promise<void> {
+        const selection=this.get(item.terminal)
+        if(!selection?.workspace)throw Error('Session has no workspace')
+        if(!this.aiLauncher)throw Error('AI launcher is unavailable')
+        const tab=await this.zone.run(()=>this.aiLauncher!(selection,agent))
+        if(!tab)throw Error('Could not open AI pane. Check configuration and pane limit.')
+    }
+    private async closeSession(item:AiSession):Promise<void> {
+        const tab=item.terminal as typeof item.terminal & {effectivelyPinned?:boolean}
+        const isPinned=(pane:unknown)=>Boolean((pane as {pinned?:boolean}|undefined)?.pinned)
+        const pinned=()=>tab.effectivelyPinned??(isPinned(tab)||isPinned(this.app.getParentTab(tab)))
+        await this.zone.run(async()=>{
+            if(pinned()||!await tab.canClose())throw Error('Close cancelled or pane pinned')
+            if(!this.aiSessions.list.includes(item)||pinned())throw Error('Pane unavailable')
+            if(this.app.tabs.includes(tab))await this.app.closeTab(tab,false)
+            else if(this.app.getParentTab(tab)?.getAllTabs().includes(tab))tab.destroy()
+            if(this.aiSessions.list.includes(item))throw Error('Pane did not close')
+        })
+    }
+    focusSession(item:AiSession):void {
+        if(!this.aiSessions.list.includes(item))return
+        const tab=item.terminal,split=this.app.getParentTab(tab)
+        const selection=this.get(tab),identity=paneWorkspace(tab)
+        if(split&&identity){
+            const panes=split.getAllTabs()
+            const project=tab.profile.options.env.ARW_SESSION_WORKSPACE_ID
+            const owner=(project&&panes.find(pane=>workspaceTerminalId(pane)===project))||selection?.sourceTerminal
+            if(owner&&owner!==tab&&panes.includes(owner))this.selectWorkspaceTerminal(split,owner as BaseTerminalTabComponent<any>)
+            selectPaneWorkspace(split,identity)
+        }
+        focusAiPane(this.app,tab)
+        if(selection?.workspace)this.sessionFocused.next(selection)
+    }
     readonly current = new BehaviorSubject<WorkspaceSelection|null>(null)
     readonly sshSessionsChanged = new Subject<void>()
     get connectedSshTabs () {

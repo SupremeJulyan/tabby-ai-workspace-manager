@@ -69,6 +69,7 @@ export class WorkspaceTerminalDecorator extends TerminalDecorator {
             if(configPath)prepareAiRecovery(terminal,join(dirname(configPath),'awm'),join(__dirname,'arw.cjs'),agent?.command?.trim()===terminal.profile?.options?.command?agent?.resumeArgs:undefined)
         } catch(error){this.notifications?.error(t('AI 对话恢复准备失败'),String(error))}
         const session=this.registry.aiSessions?.attach(terminal)
+        if(session)this.registry.collaboration?.attach(session)
         if(this.app&&!this.closeButtons.has(terminal)){
             const remove=addAiCloseButton(terminal,this.app,error=>this.notifications?.error(t('关闭 AI 终端失败'),String(error)),session?.id)
             if(remove)this.closeButtons.set(terminal,remove)

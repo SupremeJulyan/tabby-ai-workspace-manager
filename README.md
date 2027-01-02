@@ -86,8 +86,9 @@ AI CLI 需要安装并登录在运行它的环境中（本地或所选 Shell/WSL
 ## AI 终端
 
 - 支持配置多条 AI 启动命令、恢复命令和 HTTP/HTTPS 代理；添加时可选择主流 Agent CLI 预设，每条配置可自定义显示名称（如“Codex 内网”），留空时使用可执行文件名。工作区按配置 ID 记住所选 AI，改名不影响选择。
+- 选择 Codex、Claude Code、Gemini CLI、OpenCode、GitHub Copilot CLI 或 Pi 预设时，插件会先查找现有命令；未找到时仅从六个固定的官方 npm 包安装到插件自己的用户目录，不覆盖已有安装、不执行用户命令、不修改默认 npm 配置，也不自动提权。WSL 环境需在 WSL 内单独安装。
 - 最多同时打开 9 个 AI 终端，支持在同一标签页内收起、恢复和关闭。
-- 侧栏 **AI 会话** 按工作区列出当前窗口中的 AI 终端。编号与窗格标题对应，点击可切换到指定窗格，包括已收起和叠放的窗格。列表收起后仍显示待输入数量。
+- 侧栏 **AI 会话** 按工作区列出当前窗口中的 AI 终端，并显示最近一次提交的提示词预览（截断、过滤敏感内容和命令）。点击会话会切换到对应工作区并聚焦已有窗格，包括已收起和叠放的窗格，不会新建终端。列表收起后仍显示待输入数量。
 - Pi、Codex、Claude Code 和 Copilot 可通过 OSC 7501 上报状态。本机 OpenCode 通过随包提供的 TUI 插件上报状态；若已有 `OPENCODE_TUI_CONFIG` 或使用 WSL，则不自动加载。极窄的 OpenCode 窗格可横向滚动，避免终端列数过少导致崩溃。插件会回应 AI 窗格的 OSC 7501 支持查询；Pi 还会自动设置 `PI_PROGRAM_STATUS`。Gemini CLI 通过动态窗口标题的状态图标识别。可显示工作中、待输入、空闲、已完成或失败；待输入指工具报告的对话框或登录请求，不分析聊天内容。其他 CLI、未收到上报或关闭上报时显示未知。
 - 每个 AI 终端绑定对应工作区，切换侧栏不影响已有会话。
 - 本地和 WSL AI 终端自动从所选工作区路径启动；SSH AI 终端在本机运行，并由 ARW 自动绑定和访问所选远程目录。无需额外配置本地工作区提示词，也无需在远程主机安装 AI CLI（AI CLI 仍需安装并登录在启动它的环境中）。
@@ -116,6 +117,31 @@ arw download remote-file ./local-directory
 批量 `list`、`read`、`find-text` 的过滤条件和 `edit` 的替换项可使用 `--json JSON` 或 `--json-file FILE`。`write PATH TEXT` 默认覆盖；用 `--append` 追加。`exec` 默认返回 JSON，`--raw` 输出原始流；跨平台多行命令建议用 UTF-8 脚本文件 `arw exec --file SCRIPT`（脚本建议使用 LF 换行），避免本地 shell 的引号和转义差异。普通终端可用 `--id ID` 指定目标。运行 `arw COMMAND --help` 查看用法。
 
 在 Tabby SSH 工作区中，`arw list '~/project'` 这样的远端文件参数使用远端账号的家目录。给参数加引号，避免本地 Shell 先展开 `~`。`arw exec 'cd ~/project && pwd'` 也支持简单、未加引号的 `~/` 路径；复杂命令请用远端绝对路径。工作区边界和符号链接检查不变。
+
+## AWM CLI
+
+`awm` 是独立于 `arw` 的 AI 会话协作命令，仅在 Tabby 的 AI 窗格内可用。它通过当前窗口的本地 IPC 和每个会话独立的随机令牌通信，消息只进入内存收件箱，不会写入终端、自动按回车或执行命令。默认只允许同一工作区内的会话互相发送；输出为 JSON。
+
+```sh
+awm list
+awm status 2
+awm send 2 "请检查登录流程"
+awm inbox
+awm reply 1 "已定位到问题"
+awm wait 30
+awm focus 2
+awm broadcast "请同步检查登录流程"
+awm open codex
+awm close 2
+awm task create --to 2 "检查登录流程"
+awm task list
+awm task done 1
+awm team create core
+awm team add core 1 2
+awm team list
+```
+
+`awm send 2 -` 从标准输入读取 UTF-8 文本。`awm inbox --read` 读取后标记为已读。`awm open` 在发起会话所在工作区打开新的 AI 窗格，`awm close` 只能关闭其他会话。任务和团队状态仅保存在内存中，按工作区隔离。`awm` 与 `arw` 使用不同的命令入口和权限，不能通过 `awm` 读写文件或执行命令。
 
 ## License
 

@@ -37,14 +37,14 @@ import { previewKind } from './preview/model'
 import { ArwEditorComponent } from './editor.component'
 import { refreshOpenedWorkspaceFiles } from '../services/opened-files.service'
 import { workspaceNames } from '../shared/workspace-name'
-import { activateWorkspacePanes, focusAiPane } from '../shared/activate-workspace-panes'
+import { activateWorkspacePanes } from '../shared/activate-workspace-panes'
 import type { AiSession } from '../arw-ai-cli/ai-sessions'
 import { selectPaneWorkspace, setWorkspaceAiPanesSuppressed, workspaceTerminalId } from '../shared/workspace-pane-visibility'
 import { tileWorkspacePanes } from '../arw-ai-cli/tiling'
 import { wslDirectoryArguments } from '../shared/wsl-launch-directory'
 import { fileWorkspaceToken } from './file-recovery'
 import { ArwProject, ProjectStore } from './project.store'
-import { aiDisplayName, configuredAiCommands } from '../arw-ai-cli/ai-command'
+import { aiDisplayName, aiName, configuredAiCommands } from '../arw-ai-cli/ai-command'
 
 import { TREE_TEMPLATE, TREE_STYLES } from './tree.view'
 import { addedFilePatch, commitFileDiffs, CommitFileDiff } from './git/diff-model'
@@ -1030,7 +1030,21 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
             else {this.resetVisibleState();void this.refresh(true)}
         })
         this.subscription.add(this.projectStore?.changed?.subscribe(()=>this.render()))
+        registry.setAiLauncher?.((selection,agent)=>{
+            const id=this.resolveAiAgent(agent)
+            return this.ai.launchConfigured(selection,id)
+        })
         this.subscription.add(registry.aiSessions?.changed.subscribe(()=>this.render()))
+        this.subscription.add(registry.sessionFocused?.subscribe(({workspace})=>{
+            if(!workspace||this.terminalMode)return
+            const project=this.projects.find(p=>p.root===workspace.root)
+            if(project)this.activeProject=project.id
+            if(this.browserWorkspace?.root!==workspace.root||this.browserWorkspace?.identityKey!==workspace.identityKey){
+                this.mode='files'
+                void this.showWorkspace(workspace)
+            }
+            this.render()
+        }))
         this.subscription.add(new Subscription(() => this.disposeWorkspaceWatch()))
     }
     readonly retryingProjects=new Set<string>()
@@ -1135,14 +1149,22 @@ export class ArwTreeComponent implements AfterViewInit, OnDestroy {
     }
     readonly sessionLabels={unknown:'未知',idle:'空闲',working:'工作中',blocked:'待输入',done:'已完成',error:'失败'}
     readonly sessionIcons:Record<AiSession['state'],string>={
-        unknown:'fa-question-circle',idle:'fa-terminal',working:'fa-circle-notch',
+        unknown:'fa-question-circle',idle:'',working:'fa-circle-notch',
         blocked:'fa-hand-paper',done:'fa-check-circle',error:'fa-exclamation-triangle',
     }
     get aiSessions():AiSession[]{return this.registry.aiSessions?.list??[]}
     get waitingCount():number{return this.aiSessions.filter(item=>item.state==='blocked').length}
     focusAiSession(item:AiSession):void {
         if(!this.aiSessions.includes(item))return
-        focusAiPane(this.app,item.terminal)
+        this.registry.focusSession(item)
+    }
+    private resolveAiAgent (agent?:string):string|undefined {
+        const agents=this.aiAgents
+        if(!agent)return agents[0]?.id
+        const query=agent.toLocaleLowerCase()
+        const match=agents.find(item=>item.id===agent||aiDisplayName(item).toLocaleLowerCase()===query||aiName(item.command).toLocaleLowerCase()===query)
+        if(!match)throw Error('No such AI configuration')
+        return match.id
     }
     get aiAgents (): ReturnType<typeof configuredAiCommands> {
         return configuredAiCommands(this.config?.store.omw)

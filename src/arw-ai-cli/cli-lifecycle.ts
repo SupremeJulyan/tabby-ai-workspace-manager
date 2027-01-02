@@ -1,4 +1,4 @@
-import { lstat, mkdir, readFile, readlink, rm, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { ensureUserCli } from './user-cli'
@@ -34,11 +34,40 @@ async function configs(home:string):Promise<Array<[string,string]>> {
         [join(home,'.config/fish/conf.d/tabby-ai-workspace-manager.fish'),fishBlock],
     ])
 }
+async function companion(source:string,home:string,platform:NodeJS.Platform,remove=false):Promise<void>{
+    const target=join(dirname(source),'awm.cjs')
+    const windows=platform==='win32'
+    const bin=join(home,windows?'.tabby-ai-workspace-manager':'.local','bin')
+    const path=join(bin,windows?'awm.cmd':'awm')
+    const shim=`@echo off\r\n@rem tabby-ai-workspace-manager managed CLI\r\nsetlocal DisableDelayedExpansion\r\nnode "%~dp0awm-launcher.cjs" %*\r\n`
+    const loader=join(bin,'awm-launcher.cjs'),content=`require(${JSON.stringify(target)});\n`
+    if(remove){
+        if(!windows){
+            if(await readlink(path).catch(()=>'')===target)await rm(path,{force:true})
+        }else if(await read(loader)===content&&await read(path)===shim){
+            await rm(path,{force:true});await rm(loader,{force:true})
+        }
+        return
+    }
+    if(!await lstat(target).catch(()=>undefined))return
+    if(windows){
+        for(const suffix of ['ps1','exe','bat'])if(await lstat(join(bin,'awm.'+suffix)).catch(()=>undefined))throw Error('Existing awm command in '+bin)
+        for(const [file,data] of [[loader,content],[path,shim]]){
+            try{await writeFile(file,data,{flag:'wx'})}
+            catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST'||await read(file)!==data)throw error}
+        }
+    }else{
+        await chmod(target,0o755)
+        try{await symlink(target,path)}catch(error){if(await readlink(path).catch(()=>'')!==target)throw error}
+    }
+}
 export async function installUserCli(source:string,home=homedir(),path=process.env.PATH??'',options:CliInstallOptions={}):Promise<void> {
     const platform=options.platform??process.platform
     await cleanupLegacyPlaceholders(installationConfigDirectory(source,home,options))
-    if(platform==='win32')return installWindowsCli(source,home,options.userPath)
-    await ensureUserCli(source,home,platform)
+    if(platform==='win32')await installWindowsCli(source,home,options.userPath)
+    else await ensureUserCli(source,home,platform)
+    await companion(source,home,platform)
+    if(platform==='win32')return
     if(path.split(delimiter).includes(join(home,'.local/bin')))return
     for(const [file,content] of await configs(home)){
         const previous=await read(file)
@@ -48,6 +77,7 @@ export async function installUserCli(source:string,home=homedir(),path=process.e
     }
 }
 export async function uninstallUserCli(source:string,home=homedir(),options:CliInstallOptions={}):Promise<void> {
+    await companion(source,home,options.platform??process.platform,true)
     if((options.platform??process.platform)==='win32')return uninstallWindowsCli(source,home,options.userPath)
     const command=join(home,'.local/bin/arw')
     if(await readlink(command).catch(()=>'')!==source)return

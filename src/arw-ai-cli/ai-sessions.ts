@@ -13,7 +13,17 @@ export interface AiSession {
     agent:string
     workspace:string
     location:string
+    preview?:string
     state:AgentState|'unknown'
+}
+
+/** Keep only a short preview of the last submitted prompt; never persist input or PTY logs. */
+export function promptPreview(text:string):string|undefined {
+    const normalized=text.replace(/\r\n?/g,'\n').trim()
+        .replace(/^[❯›>❱»┃│▌]+\s*/u,'').replace(/\s+/g,' ').trim()
+    if(!normalized||/^[/!]|password|passphrase|secret|token\s*[:=]|api[ _-]?key\s*[:=]|密码|口令|密钥/iu.test(normalized))return
+    const chars=Array.from(normalized)
+    return chars.length>60?chars.slice(0,60).join('')+'…':normalized
 }
 
 const STATUS_PREFIX='\x1b]7501;'
@@ -150,11 +160,34 @@ export class AiSessions {
 
     private watch(item:AiSession,executable:string):Subscription {
         const lifetime=new Subscription()
+        let draft=''
         const update=(state:AiSession['state'])=>{
+            if(state==='blocked'||state==='working')draft=''
             if(lifetime.closed||item.state===state)return
             item.state=state
             this.changed.next()
         }
+        const terminal=item.terminal
+        const observeInput=()=>{
+            lifetime.add(terminal.input$.subscribe(input=>{
+                if(item.state==='blocked'||item.state==='working')return
+                const data=input.toString()
+                if(/^(?:\r|\n|\x1b\[13(?:;1)?u)$/.test(data)){
+                    const preview=promptPreview(draft)
+                    draft=''
+                    if(preview&&preview!==item.preview){item.preview=preview;this.changed.next()}
+                    return
+                }
+                if(data==='\x03'||data==='\x1b'){draft='';return}
+                if(data==='\x7f'||data==='\b'){draft=Array.from(draft).slice(0,-1).join('');return}
+                const text=data.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'')
+                    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g,'').replace(/\r\n?|\n/g,' ')
+                // Keep the prefix: dropping it could turn a long shell command into a preview.
+                if(!/[\x00-\x1f\x7f-\x9f]/u.test(text))draft+=text.slice(0,1000-draft.length)
+            }))
+        }
+        if(terminal.frontendIsReady)observeInput()
+        else lifetime.add(terminal.frontendReady$?.subscribe(observeInput))
         let active:Subscription|undefined
         const bind=(session:Terminal['session'])=>{
             active?.unsubscribe()

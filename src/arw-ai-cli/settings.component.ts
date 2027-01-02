@@ -10,7 +10,9 @@ import { AI_CLI_PRESETS, aiDisplayName, configuredAiCommands, createAiCommand, p
 import { configuredShell } from './settings-shell'
 import { defaultShell } from './default-shell'
 import { sameShell, selectableShells } from './shell-selection'
-import type { AgentShell } from './shell'
+import { shellFamily, type AgentShell } from './shell'
+import { shellQuote } from '../shared/shell-quote'
+import { aiPresetInstaller } from './ai-preset-installer'
 
 @Component({
     selector: 'arw-settings',
@@ -28,15 +30,19 @@ import type { AgentShell } from './shell'
       </section><section class="settings-section"><h4>{{ 'AI 命令' | arwTranslate }}</h4>
       <div class="ai-add">
         <div class="form-group"><label for="arw-ai-preset">{{ 'AI CLI 预设' | arwTranslate }}</label>
-          <select id="arw-ai-preset" class="form-control" [(ngModel)]="selectedPreset">
+          <select id="arw-ai-preset" class="form-control" [(ngModel)]="selectedPreset" (ngModelChange)="selectPreset($event)" aria-describedby="arw-preset-notice">
             <option *ngFor="let preset of aiPresets" [value]="preset.id">{{preset.name}}</option>
             <option value="">{{ '自定义' | arwTranslate }}</option>
           </select>
-          <small>{{ '预设会填入启动和恢复命令，默认使用最高权限参数（可能跳过审批或允许访问工作区外路径）；保存前可修改。' | arwTranslate }}</small></div>
-        <button type="button" class="btn btn-secondary btn-sm" (click)="addAi(selectedPreset)">{{ '添加 AI' | arwTranslate }}</button>
+          <small id="arw-preset-notice">{{ '选择预设即检测本机路径；缺失时立即通过 npm 安装官方包到插件的用户目录，无需点击添加或保存。WSL 请在发行版内单独安装并使用命令名。' | arwTranslate }}</small>
+          <small>{{ '预设会填入启动和恢复命令，默认使用最高权限参数（可能跳过审批或允许访问工作区外路径）；保存前可修改。' | arwTranslate }}</small>
+          <small role="status" *ngIf="presetStatus">{{ presetStatus | arwTranslate }} {{presetPath}}</small>
+          <div class="text-danger" role="alert" *ngIf="presetError">{{presetError}}
+            <button type="button" class="btn btn-link btn-sm" (click)="selectPreset(selectedPreset)">{{ '重试' | arwTranslate }}</button></div></div>
+        <button type="button" class="btn btn-secondary btn-sm" [disabled]="presetBusy || !!presetError" (click)="addAi(selectedPreset)">{{ '添加 AI' | arwTranslate }}</button>
       </div>
       <div class="form-group"><label for="arw-ai-shell">{{ '启动 Shell' | arwTranslate }}</label>
-        <select id="arw-ai-shell" class="form-control" [(ngModel)]="shellId" [disabled]="!shells.length"><option value="">{{ '请选择 Tabby 的本地 Shell' | arwTranslate }}</option>
+        <select id="arw-ai-shell" class="form-control" [(ngModel)]="shellId" (ngModelChange)="selectPreset('')" [disabled]="!shells.length"><option value="">{{ '请选择 Tabby 的本地 Shell' | arwTranslate }}</option>
           <option *ngFor="let shell of shells" [value]="shell.id">{{shell.name}} — {{shell.command}}</option></select>
         <small>{{ '所有 AI CLI 共用此 Shell；从 WSL 终端启动时仍沿用该 WSL 终端的 Shell。' | arwTranslate }}</small></div>
       <div class="ai-command" *ngFor="let agent of agents; let index=index">
@@ -71,6 +77,7 @@ import type { AgentShell } from './shell'
       .ai-command-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
       h4{font-size:14px;font-weight:600;margin:0 0 18px}
       .ai-add{display:flex;align-items:flex-end;gap:12px;margin-bottom:18px}.ai-add .form-group{flex:1;margin:0}.ai-add button{height:38px;white-space:nowrap}
+      .ai-add [role=status]{opacity:1;overflow-wrap:anywhere}
       .ai-command{padding:16px;margin-top:16px;border:1px solid #8883;border-radius:8px}.ai-command-heading{margin-bottom:16px}.ai-command-heading strong{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ai-command-heading button{padding:0 4px;font-size:12px}
       .form-group{margin:0 0 18px;min-width:0}.form-group:last-child{margin-bottom:0}
       label{display:block;font-size:12px;font-weight:500;margin-bottom:8px}
@@ -100,7 +107,12 @@ export class ArwSettingsComponent {
     set terminalHeight(value:number) {const height=panePercentage(value,this.terminalHeight);this.proportions.terminalHeight=height;this.proportions.fileHeight=100-height}
     agents=configuredAiCommands(this.config.store.omw)
     aiPresets=AI_CLI_PRESETS
-    selectedPreset=AI_CLI_PRESETS[0].id
+    selectedPreset=''
+    presetBusy=false
+    presetStatus=''
+    presetError=''
+    presetPath=''
+    private presetRequest=0
     shellId=''
     shells:AgentShell[]=[]
     smallScreen=false
@@ -138,8 +150,49 @@ export class ArwSettingsComponent {
         }catch(error){this.shellId='';this.error=String(error)}
     }
     readonly agentName=aiDisplayName
+    async selectPreset(id:string):Promise<void> {
+        const request=++this.presetRequest
+        const current=()=>!this.destroyed&&request===this.presetRequest
+        this.selectedPreset=id
+        this.presetPath='';this.presetError=''
+        this.presetStatus=id?'正在检测 AI CLI 路径…':''
+        this.presetBusy=!!id
+        if(!id)return
+        try {
+            await this.shellsReady
+            if(!current())return
+            const shell=this.shells.find(candidate=>candidate.id===this.shellId)
+            if(!shell)throw new Error(t('请先在 Tabby 设置 → ai-workspace-manager 中选择启动 Shell'))
+            if(shellFamily(shell)==='wsl'){
+                this.presetStatus='WSL 使用发行版内的命令名，不检测或安装本机 CLI。'
+                return
+            }
+            const path=await aiPresetInstaller.prepare(id,shell,()=>{
+                if(!current())return false
+                this.presetStatus='未找到 AI CLI，正在通过 npm 安装…'
+                this.render()
+                return true
+            })
+            if(!current()||!path)return
+            this.presetPath=path
+            this.presetStatus='AI CLI 已就绪：'
+        } catch(error) {
+            if(!current())return
+            this.presetStatus=''
+            this.presetError=error instanceof Error?error.message:String(error)
+        } finally {
+            if(current()){this.presetBusy=false;this.render()}
+        }
+    }
     addAi(presetId=''):void {
-        this.agents=[...this.agents,createAiCommand(presetId)]
+        if(this.presetBusy||this.presetError)return
+        const agent=createAiCommand(presetId)
+        if(presetId&&presetId===this.selectedPreset&&this.presetPath){
+            const executable=shellQuote(this.presetPath)
+            agent.command=executable+agent.command.slice(presetId.length)
+            agent.resumeCommand=executable+agent.resumeCommand.slice(presetId.length)
+        }
+        this.agents=[...this.agents,agent]
         this.saved=false
     }
     removeAi(index:number):void {

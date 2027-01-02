@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict'
+import { connect } from 'node:net'
+import test from 'node:test'
+import { Subject } from 'rxjs'
+import { parse, socketPath } from '../src/awm-cli/commands'
+import { Mailbox } from '../src/awm-cli/mailbox'
+import { Collaboration } from '../src/awm-cli/server'
+
+function session (id: number, root = '/project', host = '') {
+    const terminal = {
+        profile: { type: 'local', options: { env: { ARW_WORKSPACE_ROOT: root, ARW_WORKSPACE_KIND: host ? 'remote' : 'local', ARW_WORKSPACE_HOST: host } } },
+        destroyed$: new Subject<void>(),
+    }
+    return { id, terminal, agent: 'Pi', workspace: root, location: root, state: 'idle' as const }
+}
+
+test('AWM command parsing rejects unsafe text and keeps arguments bounded', () => {
+    assert.deepEqual(parse(['list']), { action: 'list' })
+    assert.deepEqual(parse(['send', '2', 'hello', 'world']), { action: 'send', id: 2, text: 'hello world' })
+    assert.deepEqual(parse(['wait']), { action: 'wait', seconds: 30 })
+    assert.deepEqual(parse(['inbox', '--read']), { action: 'inbox', read: true })
+    assert.deepEqual(parse(['broadcast', 'hello', 'all']), { action: 'broadcast', text: 'hello all' })
+    assert.deepEqual(parse(['open', 'codex']), { action: 'open', agent: 'codex' })
+    assert.deepEqual(parse(['close', '2']), { action: 'close', id: 2 })
+    assert.deepEqual(parse(['task', 'create', '--to', '2', 'fix', 'it']), { action: 'task-create', to: 2, text: 'fix it' })
+    assert.deepEqual(parse(['task', 'list']), { action: 'task-list' })
+    assert.deepEqual(parse(['task', 'done', '1']), { action: 'task-done', id: 1 })
+    assert.deepEqual(parse(['team', 'create', 'core']), { action: 'team-create', name: 'core' })
+    assert.deepEqual(parse(['team', 'add', 'core', '1', '2']), { action: 'team-add', name: 'core', ids: [1, 2] })
+    assert.deepEqual(parse(['team', 'list']), { action: 'team-list' })
+    for (const args of [['send', '0', 'x'], ['send', '2', ''], ['send', '2', 'x\x1b[2J'], ['broadcast', ''], ['wait', '301'], ['focus', 'x'], ['task', 'create', '--to', '2', ''], ['team', 'create', ''], ['unknown']]) {
+        assert.throws(() => parse(args))
+    }
+    assert.throws(() => socketPath('../bad'))
+    assert.match(socketPath('a'.repeat(32)), /awm-/)
+})
+
+test('AWM mailbox is scoped to the current workspace and never writes to a terminal', async () => {
+    const first = session(1), second = session(2), other = session(3, '/other')
+    const sessions = [first, second, other] as any[]
+    let focused: unknown
+    const mailbox = new Mailbox(sessions, item => { focused = item })
+    assert.deepEqual(mailbox.run(first as any, ['list']), [
+        { id: 1, name: 'Pi', state: 'idle', self: true },
+        { id: 2, name: 'Pi', state: 'idle', self: false },
+    ])
+    assert.throws(() => mailbox.run(first as any, ['send', '3', 'hello']), /No such session/)
+    assert.deepEqual(mailbox.run(first as any, ['send', '2', 'hello']), { id: 1, to: 2 })
+    assert.deepEqual(mailbox.run(second as any, ['inbox']), [
+        { id: 1, from: 1, name: 'Pi', time: (mailbox.run(second as any, ['inbox']) as any[])[0].time, text: 'hello', read: false, replyTo: undefined },
+    ])
+    assert.deepEqual(mailbox.run(second as any, ['reply', '1', 'done']), { id: 2, to: 1 })
+    assert.equal((mailbox.run(first as any, ['inbox']) as any[])[0].text, 'done')
+    mailbox.run(first as any, ['inbox', '--read'])
+    assert.equal((mailbox.run(first as any, ['inbox']) as any[])[0].read, true)
+    mailbox.run(first as any, ['focus', '2'])
+    assert.equal(focused, second)
+    assert.throws(() => mailbox.run(first as any, ['send', '1', 'self']), /different session/)
+    assert.throws(() => mailbox.run(first as any, ['reply', '99', 'missing']), /Unknown inbox/)
+    assert.deepEqual(mailbox.run(first as any, ['broadcast', 'all']), { sent: [{ id: 3, to: 2 }] })
+    assert.equal((mailbox.run(second as any, ['inbox']) as any[]).at(-1).text, 'all')
+    let opened: unknown, closed: unknown
+    const managed = new Mailbox(sessions, () => {}, async (item, agent) => { opened = [item, agent] }, async item => { closed = item })
+    assert.deepEqual(await managed.run(first as any, ['open', 'codex']), { opened: true, agent: 'codex' })
+    assert.deepEqual(opened, [first, 'codex'])
+    assert.deepEqual(await managed.run(first as any, ['close', '2']), { closed: 2 })
+    assert.equal(closed, second)
+    assert.throws(() => managed.run(first as any, ['close', '1']), /different session/)
+    assert.deepEqual(managed.run(first as any, ['task', 'create', '--to', '2', 'fix', 'it']), {
+        id: 1, workspace: JSON.stringify(['local', '/project', '', '', '']), from: 1, to: 2, text: 'fix it', status: 'open', time: (managed.run(first as any, ['task', 'list']) as any[])[0].time,
+    })
+    assert.equal((managed.run(second as any, ['inbox']) as any[]).at(-1).text, 'task #1: fix it')
+    assert.equal((managed.run(second as any, ['task', 'done', '1']) as any).status, 'done')
+    assert.equal((managed.run(first as any, ['inbox']) as any[]).at(-1).text, 'task #1 done')
+    assert.deepEqual(managed.run(first as any, ['team', 'create', 'core']), { name: 'core', members: [] })
+    assert.deepEqual(managed.run(first as any, ['team', 'add', 'core', '1', '2']), { name: 'core', members: [1, 2] })
+    assert.deepEqual(managed.run(first as any, ['team', 'list']), [{ name: 'core', members: [1, 2] }])
+    assert.throws(() => managed.run(first as any, ['team', 'add', 'core', '3']), /No such session/)
+})
+
+test('AWM rejects failed pane operations and avoids partial delivery when a peer is full', async () => {
+    const a:any=session(1), b:any=session(2), c:any=session(3)
+    const fail=async()=>{throw Error('Cancelled')}
+    const box=new Mailbox([a,b,c],()=>{},fail,fail)
+    await assert.rejects(box.run(a,['open']) as Promise<unknown>,/Cancelled/)
+    await assert.rejects(box.run(a,['close','2']) as Promise<unknown>,/Cancelled/)
+    for(let i=0;i<50;i++)box.run(a,['send','3','message'])
+    assert.throws(()=>box.run(a,['broadcast','hello']),/Inbox full/)
+    assert.throws(()=>box.run(a,['task','create','3','hello']),/Inbox full/)
+    assert.deepEqual(box.run(b,['inbox']),[])
+    assert.deepEqual(box.run(a,['task','list']),[])
+    box.run(a,['team','create','core'])
+    assert.throws(()=>box.run(a,['team','add','core','2','4']),/No such session/)
+    assert.deepEqual(box.run(a,['team','list']),[{name:'core',members:[]}])
+})
+
+test('AWM IPC authenticates each pane and returns JSON without terminal injection', async () => {
+    const first = session(1), second = session(2)
+    const sessions = [first, second] as any[]
+    const collaboration = new Collaboration(sessions, () => {})
+    collaboration.attach(first as any)
+    collaboration.attach(second as any)
+    const env = first.terminal.profile.options.env as Record<string, string>
+    assert.ok(env.AWM_WINDOW && env.AWM_TOKEN)
+    assert.notEqual(env.AWM_TOKEN, (second.terminal.profile.options.env as Record<string, string>).AWM_TOKEN)
+    const request = (token: string, args: string[]) => new Promise<any>((resolve, reject) => {
+        const socket = connect(socketPath(env.AWM_WINDOW), () => socket.write(JSON.stringify({ token, args }) + '\n'))
+        let data = ''
+        socket.setEncoding('utf8').on('data', chunk => { data += chunk }).on('end', () => resolve(JSON.parse(data))).on('error', reject)
+    })
+    assert.deepEqual((await request(env.AWM_TOKEN, ['send', '2', 'hello'])).result, { id: 1, to: 2 })
+    assert.equal((await request('bad', ['list'])).error, 'Invalid AWM session')
+    assert.equal((await request(env.AWM_TOKEN, ['send', '2', 'x\x1b[2J'])).error.includes('terminal controls'), true)
+    first.terminal.destroyed$.next()
+    second.terminal.destroyed$.next()
+})

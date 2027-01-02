@@ -27,6 +27,21 @@ test('Windows CLI uses an ASCII shim and Unicode-safe Node launcher, manages onl
     for(const file of files)await assert.rejects(readFile(file))
 })
 
+test('Windows CLI installs and removes the companion awm command without touching foreign files',async context=>{
+    const home=await mkdtemp(join(tmpdir(),'awm-win-cli-'));context.after(()=>rm(home,{recursive:true,force:true}))
+    const source=join(home,'arw.cjs'),companion=join(home,'awm.cjs')
+    await writeFile(source,'console.log("arw")');await writeFile(companion,'console.log("awm")')
+    const options={platform:'win32' as const,userPath:{async read(){return ''},async write(){}}}
+    await installUserCli(source,home,'',options)
+    const bin=join(home,'.tabby-ai-workspace-manager','bin')
+    assert.match(await readFile(join(bin,'awm.cmd'),'utf8'),/%~dp0awm-launcher.cjs/)
+    const result=await promisify(execFile)(process.execPath,[join(bin,'awm-launcher.cjs')],{encoding:'utf8'})
+    assert.equal(result.stdout.trim(),'awm')
+    await uninstallUserCli(source,home,options)
+    await assert.rejects(readFile(join(bin,'awm.cmd')))
+    await assert.rejects(readFile(join(bin,'awm-launcher.cjs')))
+})
+
 test('Windows CLI preserves existing PATH entries and foreign or replaced shims',async context=>{
     const home=await mkdtemp(join(tmpdir(),'arw-win-owned-'));context.after(()=>rm(home,{recursive:true,force:true}))
     const source=join(home,'source.cjs'),files=[...windowsCliFiles(source,home).keys()],directory=dirname(files[0])
