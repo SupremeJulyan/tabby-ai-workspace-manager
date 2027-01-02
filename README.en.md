@@ -4,6 +4,8 @@
 
 Add any local, WSL, or SSH workspace to AI workspaces. AI terminals automatically locate the associated project without manual workspace prompts or installing an AI CLI on the remote host. Manage workspaces in Tabby with file browsing and editing, rich previews, file transfers, and Git operations.
 
+**Multi-agent collaboration**: Use the [AWM CLI](#awm-cli) to delegate tasks, run parallel checks, request an independent review, and collect results. With your approval, selected sessions can also collaborate across workspaces.
+
 Package: `tabby-ai-workspace-manager` · Version: `0.4.1` · [Changelog](CHANGELOG.md)
 
 ![Workspace overview: remote hosts, workspaces, AI sessions, editor, main terminal, and AI terminal panes](docs/images/demo.png)

@@ -94,6 +94,20 @@ test('AWM rejects failed pane operations and avoids partial delivery when a peer
     assert.deepEqual(box.run(a,['team','list']),[{name:'core',members:[]}])
 })
 
+test('simulated SSH panes delegate and review without involving another host at the same path', () => {
+    const peers: any[] = ['a.example', 'a.example', 'a.example', 'b.example'].map((host, i) => session(i + 1, '/project', host))
+    const box = new Mailbox(peers, () => {})
+    const run = (id: number, ...args: string[]) => box.run(peers[id - 1], args) as any
+    assert.throws(() => run(1, 'run', '--author', '4', 'check'), /eligible/)
+    run(1, 'run', '--author', '2', '--review', 'check')
+    assert.throws(() => run(4, 'claim', '1'), /leader/)
+    assert.equal(run(2, 'claim', '1').stage, 'execute')
+    run(2, 'finish', '1', 'done', 'checked')
+    assert.equal(run(3, 'claim', '1').stage, 'review')
+    run(3, 'finish', '2', 'done', 'approved')
+    assert.deepEqual(run(1, 'collect', '1').results.map((step: any) => step.result), ['checked', 'approved'])
+})
+
 test('automatic work is scoped, pulled once when idle, and reviewed by a different peer', () => {
     const sessions:any[]=[session(1),session(2),session(3),session(4,'/elsewhere')]
     const box=new Mailbox(sessions,()=>{})
